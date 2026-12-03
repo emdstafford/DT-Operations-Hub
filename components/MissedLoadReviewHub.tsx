@@ -30,8 +30,8 @@ export default function MissedLoadReviewHub(){
    const linkedEnd=params.get("end")||"";
    if(linkedContract)setContract(normalizeTripContract(linkedContract));
    if(linkedTrip)setTripFilter(linkedTrip);
-   if(/^\\d{4}-\\d{2}-\\d{2}$/.test(linkedStart))setStart(linkedStart);
-   if(/^\\d{4}-\\d{2}-\\d{2}$/.test(linkedEnd))setEnd(linkedEnd);
+   if(/^\d{4}-\d{2}-\d{2}$/.test(linkedStart))setStart(linkedStart);
+   if(/^\d{4}-\d{2}-\d{2}$/.test(linkedEnd))setEnd(linkedEnd);
  },[]);
  const [selected,setSelected]=useState(""),[draft,setDraft]=useState<Draft>(fresh()),[events,setEvents]=useState<{changed_at:string;changed_by_email:string;event_type:string}[]>([]);
  const [saveStatus,setSaveStatus]=useState<"idle"|"unsaved"|"saving"|"saved"|"error">("idle");
@@ -59,7 +59,7 @@ export default function MissedLoadReviewHub(){
    for(let offset=0;offset<10000;offset+=1000){
      const q=await supabase.from("operational_notes")
        .select("id,contract_number,trip_number,status,note,requested_on,effective_start,effective_end,created_at")
-       .lte("effective_start",end).or(`effective_end.is.null,effective_end.gte.${start}`)
+       .or(`effective_end.is.null,effective_end.gte.${start}`)
        .order("effective_start",{ascending:false}).range(offset,offset+999);
      if(q.error)throw q.error;
      notes.push(...(q.data||[]) as OperationalNote[]);
@@ -72,34 +72,33 @@ export default function MissedLoadReviewHub(){
  },[start,end,canView]);
  useEffect(()=>{void loadData()},[loadData]);
  const byKey=useMemo(()=>new Map(reviews.map(r=>[key(r),r])),[reviews]);
- const matchingNotes=useCallback((l:Load)=>existingNotes.filter(n=>
+ const contextNotes=useCallback((l:Load)=>existingNotes.filter(n=>
    normalizeTripContract(n.contract_number)===normalizeTripContract(l.contract_number||"")
-   &&Boolean(n.trip_number?.trim())
-   &&n.trip_number?.trim()===(l.trip_number||"").trim()
-   &&n.effective_start<=l.operating_date
+   &&(!n.trip_number?.trim()||n.trip_number.trim()===(l.trip_number||"").trim())
    &&(!n.effective_end||n.effective_end>=l.operating_date)
  ),[existingNotes]);
+ const matchingNotes=useCallback((l:Load)=>contextNotes(l).filter(n=>n.effective_start<=l.operating_date),[contextNotes]);
  const grouped=useMemo(()=>{const map=new Map<string,Load>();loads.forEach(l=>{const id=key(l),old=map.get(id);if(old)old.incomplete_stops+=Number(l.incomplete_stops||0);else map.set(id,{...l,contract_number:normalizeTripContract(l.contract_number||""),supervisors:l.supervisors||[]})});return [...map.values()]},[loads]);
  const allContracts=[...new Set(grouped.map(l=>l.contract_number||""))].sort((a,b)=>a.localeCompare(b,undefined,{numeric:true}));
  const allSupervisors=[...new Set(grouped.flatMap(l=>l.supervisors||[]))].sort();
  const waitingOnUsps=(l:Load)=>{
     const saved=byKey.get(key(l));
     if(saved)return saved.reason==="Waiting on USPS";
-    return matchingNotes(l).some(n=>n.status==="waiting_on_usps");
+    return matchingNotes(l).some(n=>Boolean(n.trip_number?.trim())&&n.status==="waiting_on_usps");
  };
  const needsExplanation=(l:Load)=>!byKey.has(key(l))&&!waitingOnUsps(l);
- const shown=grouped.filter(l=>{const r=byKey.get(key(l));return (!contract||l.contract_number===contract)&&(!supervisor||(l.supervisors||[]).includes(supervisor))&&(!tripFilter||(l.trip_number||"").trim()===tripFilter.trim())&&(!reasonFilter||(reasonFilter==="unexplained"?needsExplanation(l):r?.reason===reasonFilter))&&(!status||(status==="unexplained"?needsExplanation(l):status==="existing_note"?matchingNotes(l).length>0:status==="waiting_usps"?waitingOnUsps(l):status.startsWith("ticket:")?r?.ticket_status===status.slice(7):r?.review_status===status))}).sort((a,b)=>sort==="missed"?b.incomplete_stops-a.incomplete_stops:sort==="contract"?(a.contract_number||"").localeCompare(b.contract_number||"",undefined,{numeric:true}):b.operating_date.localeCompare(a.operating_date));
+ const shown=grouped.filter(l=>{const r=byKey.get(key(l));return (!contract||l.contract_number===contract)&&(!supervisor||(l.supervisors||[]).includes(supervisor))&&(!tripFilter||(l.trip_number||"").trim()===tripFilter.trim())&&(!reasonFilter||(reasonFilter==="unexplained"?needsExplanation(l):r?.reason===reasonFilter))&&(!status||(status==="unexplained"?needsExplanation(l):status==="existing_note"?contextNotes(l).length>0:status==="waiting_usps"?waitingOnUsps(l):status.startsWith("ticket:")?r?.ticket_status===status.slice(7):r?.review_status===status))}).sort((a,b)=>sort==="missed"?b.incomplete_stops-a.incomplete_stops:sort==="contract"?(a.contract_number||"").localeCompare(b.contract_number||"",undefined,{numeric:true}):b.operating_date.localeCompare(a.operating_date));
  const waitingCount=shown.filter(waitingOnUsps).length;
  const waitingMissed=shown.filter(waitingOnUsps).reduce((sum,l)=>sum+l.incomplete_stops,0);
  const current=grouped.find(l=>key(l)===selected),review=current?byKey.get(key(current)):undefined;
- const relatedNotes=current?matchingNotes(current):[];
+ const relatedNotes=current?contextNotes(current):[];
  async function choose(l:Load){
   if(saving)return;
   if(saveTimer.current){clearTimeout(saveTimer.current);saveTimer.current=null;}
   if(current&&draft.explanation.trim()&&JSON.stringify(draft)!==lastSaved.current){const ok=await persist(current,review,draft);if(!ok)return;}
   if(selected===key(l)){setSelected("");setSaveStatus("idle");setPrefilledFromTrip(false);return;}
   const next=byKey.get(key(l)),initial=fresh(next);
-  const note=!next?matchingNotes(l).find(n=>n.status==="waiting_on_usps"&&n.note.trim()):undefined;
+  const note=!next?matchingNotes(l).find(n=>Boolean(n.trip_number?.trim())&&n.status==="waiting_on_usps"&&n.note.trim()):undefined;
   if(note){
     initial.reason="Waiting on USPS";
     initial.explanation=note.note.trim();
@@ -162,27 +161,29 @@ export default function MissedLoadReviewHub(){
     <label>Supervisor <select value={supervisor} onChange={e=>setSupervisor(e.target.value)}><option value="">All</option>{allSupervisors.map(s=><option key={s}>{s}</option>)}</select></label>
     <label>Contract <select value={contract} onChange={e=>setContract(e.target.value)}><option value="">All</option>{allContracts.map(s=><option key={s}>{s}</option>)}</select></label>
     <label>Trip <input value={tripFilter} onChange={e=>setTripFilter(e.target.value)} placeholder="All trips"/></label>\n    <label>Reason <select value={reasonFilter} onChange={e=>setReasonFilter(e.target.value)}><option value="">All</option><option value="unexplained">Awaiting explanation</option>{reasons.map(s=><option key={s}>{s}</option>)}</select></label>
-    <label>Status <select value={status} onChange={e=>setStatus(e.target.value)}><option value="">All</option><option value="unexplained">Awaiting explanation</option><option value="existing_note">Existing trip note</option><option value="waiting_usps">Waiting on USPS</option>{Object.entries(labels).filter(([id])=>!["not_needed"].includes(id)).map(([id,text])=><option key={id} value={["needs_ticket","ticket_sent","resolved"].includes(id)?"ticket:"+id:id}>{text}</option>)}</select></label>
+    <label>Status <select value={status} onChange={e=>setStatus(e.target.value)}><option value="">All</option><option value="unexplained">Awaiting explanation</option><option value="existing_note">Existing operational note</option><option value="waiting_usps">Waiting on USPS</option>{Object.entries(labels).filter(([id])=>!["not_needed"].includes(id)).map(([id,text])=><option key={id} value={["needs_ticket","ticket_sent","resolved"].includes(id)?"ticket:"+id:id}>{text}</option>)}</select></label>
     <label>Sort by <select value={sort} onChange={e=>setSort(e.target.value)}><option value="date">Newest</option><option value="contract">Contract</option><option value="missed">Most missed stops</option></select></label>
    </div>
    {tripFilter&&<p className="ops-summary">Showing trip <strong>{tripFilter}</strong>. <button type="button" className="hub-secondary-link" onClick={()=>setTripFilter("")}>Clear trip filter</button></p>}\n   {error&&<div className="alert alert-error">{error}</div>}{notice&&<div className="alert">{notice}</div>}
    <p className="ops-summary"><strong>{shown.length}</strong> missed loads · <strong>{shown.filter(l=>!needsExplanation(l)).length}</strong> explained · <strong>{shown.filter(needsExplanation).length}</strong> awaiting explanation · <strong>{waitingCount}</strong> waiting on USPS ({waitingMissed.toLocaleString()} missed stops)</p>
    <div className="table-scroll"><table className="data-table"><thead><tr><th>Date</th><th>Contract</th><th>Supervisor</th><th>Trip</th><th>Load</th><th>Missed</th><th>Status</th></tr></thead><tbody>{shown.map(l=>{
-      const r=byKey.get(key(l)),notes=matchingNotes(l),expanded=selected===key(l);
+      const r=byKey.get(key(l)),notes=contextNotes(l),expanded=selected===key(l);
       return <Fragment key={key(l)}>
        <tr className={expanded?"ops-selected-row":""}>
         <td>{l.operating_date}</td><td>{l.contract_number}</td><td>{(l.supervisors||[]).join(", ")||"Unassigned"}</td>
         <td>{l.trip_number||"—"}</td>
         <td><button className="ops-inline-open" type="button" aria-expanded={expanded} onClick={()=>void choose(l)}>{l.load_number} <span aria-hidden="true">{expanded?"▴":"▾"}</span></button></td>
         <td>{l.incomplete_stops}</td>
-        <td>{r?labels[r.review_status]:waitingOnUsps(l)?"Waiting on USPS":"Awaiting explanation"}{r&&corrections.has(r.reason)?" · "+labels[r.ticket_status]:""}{r&&waitingOnUsps(l)&&<span className="ops-trip-note-tag">Waiting on USPS</span>}{notes.length>0&&<span className="ops-trip-note-tag" title="Existing explanation from contract and trip notes">Trip note on file</span>}</td>
+        <td>{r?labels[r.review_status]:waitingOnUsps(l)?"Waiting on USPS":"Awaiting explanation"}{r&&corrections.has(r.reason)?" · "+labels[r.ticket_status]:""}{r&&waitingOnUsps(l)&&<span className="ops-trip-note-tag">Waiting on USPS</span>}{notes.length>0&&<span className="ops-trip-note-tag" title="Existing explanation from contract and trip notes">{notes.some(n=>n.effective_start<=l.operating_date)?"Operational note on file":"Later operational note"}</span>}</td>
        </tr>
        {expanded&&<tr className="ops-inline-detail-row"><td colSpan={7}>{current&&<section className="ops-inline-editor" id="load-review"><div className="panel-heading"><div><h2>Load {current.load_number}</h2><span>{current.operating_date} · Contract {current.contract_number} · Trip {current.trip_number||"—"} · {current.incomplete_stops} missed stops</span></div><button className="hub-secondary-link" disabled={saving} onClick={()=>void choose(current)}>Close</button></div>
-    {relatedNotes.length>0&&<div className="ops-existing-notes"><strong>Existing trip explanation{relatedNotes.length>1?"s":""}</strong>
-      <p className="ops-inline-note">Saved for this trip and date. Check whether it explains this specific load.</p>
+    {relatedNotes.length>0&&<div className="ops-existing-notes"><strong>Saved operational context</strong>
+      <p className="ops-inline-note">Contract and trip notes are shown here for reference. Confirm whether a note explains this individual load, especially when it starts after the load date.</p>
       {relatedNotes.map(note=><div className="ops-existing-note" key={note.id}>
+        <strong>{note.trip_number?.trim()?`Trip ${note.trip_number}`:"Entire contract"}</strong>
         <p>{note.note}</p>
-        <small>{note.status.replaceAll("_"," ")} · From {note.effective_start}{note.effective_end?" through "+note.effective_end:" onward"}</small>
+        {note.effective_start>current.operating_date&&<p className="ops-inline-note">Note begins after this load date — reference only until confirmed.</p>}
+        <small>{note.status.replaceAll("_"," ")} · From {note.effective_start}{note.effective_end?" through "+note.effective_end:" onward"}{note.requested_on?" · USPS requested "+note.requested_on:""}</small>
         {canEdit&&!review&&<button type="button" className="hub-secondary-link" onClick={()=>setDraft(d=>({...d,reason:note.status==="waiting_on_usps"?"Waiting on USPS":"Other",explanation:note.note,source:"other",reported_by:"Existing contract/trip note"}))}>Use for this load</button>}
       </div>)}
     </div>}
