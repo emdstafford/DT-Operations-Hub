@@ -153,7 +153,7 @@ export default function MissedLoadReviewHub(){
  }
  if(!canView)return <main className="page-shell"><h1>Missed-load reviews</h1><p>Access is restricted to authorized operations reviewers.</p></main>;
  return <main className="page-shell dashboard-page operations-polish">
-  <header className="hub-header"><div><p className="eyebrow">DT Intelligence Hub</p><h1>Missed Load Reviews</h1><p>Review and document missed loads.</p></div><Link href="/" className="hub-secondary-link">Dashboard</Link></header>
+  <header className="hub-header"><div><p className="eyebrow">DT Intelligence Hub</p><h1>Missed Load Reviews</h1><p>Review and document missed loads.</p></div><div style={{display:"flex",gap:8,flexWrap:"wrap",alignItems:"center"}}><a className="hub-secondary-link" href="https://fast.usps.com/fast/fastApp/facility/profile/facilityCreateState.action" target="_blank" rel="noopener noreferrer" title="Look up USPS facility NASS codes (opens in a new tab)">NASS Code Lookup</a><Link href="/" className="hub-secondary-link">Dashboard</Link></div></header>
   <section className="panel"><div className="panel-heading"><div><h2>Missed Loads</h2></div><button className="hub-secondary-link" onClick={()=>void loadData()} disabled={loading}>{loading?"Loading…":"Refresh"}</button></div>
    <div className="ops-filter-grid">
     <label>From <input type="date" value={start} onChange={e=>setStart(e.target.value)}/></label>
