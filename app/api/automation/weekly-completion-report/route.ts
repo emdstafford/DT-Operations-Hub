@@ -55,3 +55,82 @@ export async function GET(request:Request) {
     return NextResponse.json({ok:false,ready:false,error:"Could not retrieve verified weekly completion report"},{status:503});
   }
 }
+
+function deliveryResponse(body: Record<string, unknown>, status = 200) {
+  return NextResponse.json(body, { status, headers: { "Cache-Control": "no-store" } });
+}
+
+export async function POST(request: Request) {
+  if (!authorized(request)) return deliveryResponse({ ok: false, error: "Unauthorized" }, 401);
+
+  try {
+    const reportResponse = await GET(request);
+    const report = await reportResponse.json();
+    if (!reportResponse.ok) return deliveryResponse(report, reportResponse.status);
+    if (!report.ready) return deliveryResponse({ ...report, claimed: false });
+
+    const db = automationDatabase();
+    const { data: recipients, error: recipientError } = await db.from("daily_report_recipients")
+      .select("name,email,recipient_type").eq("enabled", true)
+      .in("recipient_type", ["supervisor", "distribution", "cc", "bcc"]);
+    if (recipientError) throw recipientError;
+
+    const audience = new Map<string, string>();
+    for (const row of recipients ?? []) {
+      const email = String(row.email ?? "").trim().toLowerCase();
+      const name = String(row.name ?? "").trim().toLowerCase().replace(/[^a-z]/g, "");
+      if (["tonyacappsowen", "tonyacappsowens", "tonyaowen", "tonyaowens", "tonyacapps"].includes(name)
+        || email === "tocapps@bellsouth.net") continue;
+      if (!/^[^@\s;,]+@[^@\s;,]+\.[^@\s;,]+$/.test(email))
+        return deliveryResponse({ ok: false, error: "Invalid company report recipient" }, 503);
+      const type = row.recipient_type === "cc" || row.recipient_type === "bcc" ? row.recipient_type : "to";
+      const prior = audience.get(email);
+      if (!prior || type === "bcc" || (prior === "cc" && type === "to")) audience.set(email, type);
+    }
+
+    const addresses = (type: string) =>
+      [...audience].filter(([, channel]) => channel === type).map(([email]) => email).sort().join(";");
+    const to = addresses("to");
+    if (!to) return deliveryResponse({ ok: false, error: "No company report recipients configured" }, 503);
+
+    const { data, error } = await db.from("weekly_completion_deliveries")
+      .upsert({ period_end: report.periodEnd }, { onConflict: "period_end", ignoreDuplicates: true })
+      .select("claim_token").maybeSingle();
+    if (error) throw error;
+    if (!data) return deliveryResponse({ ok: true, ready: true, claimed: false, reason: "Already reserved or delivered" });
+
+    const introduction = "<p>Good morning, everyone. This is our regular weekly completion report, based on the FourKites workbook that comes in on Sunday. The company completion total and contract breakdown are below.</p>";
+    return deliveryResponse({
+      ok: true,
+      ready: true,
+      claimed: true,
+      claimToken: data.claim_token,
+      periodEnd: report.periodEnd,
+      to,
+      cc: addresses("cc"),
+      bcc: addresses("bcc"),
+      emailSubject: `Weekly Monday Completion Total | ${report.periodStart} to ${report.periodEnd}`,
+      emailHtml: introduction + report.emailHtml,
+    });
+  } catch {
+    return deliveryResponse({ ok: false, error: "Weekly delivery claim unavailable" }, 503);
+  }
+}
+
+export async function PATCH(request: Request) {
+  if (!authorized(request)) return deliveryResponse({ ok: false, error: "Unauthorized" }, 401);
+
+  try {
+    const claimToken = (await request.json().catch(() => null))?.claimToken;
+    if (typeof claimToken !== "string" || !/^[a-f0-9-]{36}$/i.test(claimToken))
+      return deliveryResponse({ ok: false, error: "Valid claim token required" }, 400);
+
+    const { data, error } = await automationDatabase().from("weekly_completion_deliveries")
+      .update({ sent_at: new Date().toISOString() })
+      .eq("claim_token", claimToken).is("sent_at", null).select("period_end");
+    if (error) throw error;
+    return deliveryResponse({ ok: true, updated: Boolean(data?.length) });
+  } catch {
+    return deliveryResponse({ ok: false, error: "Weekly delivery confirmation unavailable" }, 503);
+  }
+}
