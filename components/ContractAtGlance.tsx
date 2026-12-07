@@ -8,7 +8,8 @@ import { supabase } from "@/lib/supabase";
 type Totals = { loads: number; total: number; completed: number; incomplete: number };
 type Fuel = { spend: number; gallons: number; expected: number; covered: number; days: number };
 type FuelBreakdown = { diesel_gallons: number; diesel_cost: number; gasoline_gallons: number; gasoline_spend: number; misc_cost: number };
-type Schedule = { trip_count: number; scheduled_payment: number; source_hours: number; term_days: number | null; snapshot_date: string };
+type Schedule = { trip_count: number; scheduled_payment: number; source_hours: number; term_days: number | null; snapshot_date: string;
+  temporary_peak_payment: number | null; peak_effective_from: string | null; peak_effective_to: string | null };
 type PayRate = { st_hourly: number | null; tt_hourly: number | null; fringe_hourly: number | null; car_hourly: number | null; daily_rate: number | null; needs_review: boolean; effective_start: string | null };
 type PayHours = { hours: number; payrolls: number; first_period: string | null; last_period: string | null };
 type PayPeriod = { payroll_name: string; period_start: string; period_end: string; hours: number };
@@ -53,7 +54,7 @@ export default function ContractAtGlance({ contract, start, end, totals }: { con
       setFinancialAccess(access.data === true);
       if (access.data === true) {
         const [result, rateResult, hoursResult, periodsResult] = await Promise.all([supabase.from("usps_contract_trip_snapshots")
-          .select("trip_count,scheduled_payment,source_hours,term_days,snapshot_date")
+          .select("trip_count,scheduled_payment,source_hours,term_days,snapshot_date,temporary_peak_payment,peak_effective_from,peak_effective_to")
           .eq("contract_number", contract)
           .order("snapshot_date", { ascending: false }).limit(1).maybeSingle(),
           supabase.from("contract_pay_rates").select("st_hourly,tt_hourly,fringe_hourly,car_hourly,daily_rate,needs_review,effective_start")
@@ -97,7 +98,7 @@ export default function ContractAtGlance({ contract, start, end, totals }: { con
         <a href="#contract-trend" className="contract-overview-card"><span>Total stops</span><strong>{number(totals.total)}</strong><small>See performance trend ↓</small></a>
         <a href="#contract-missed" className="contract-overview-card"><span>Incomplete stops</span><strong>{number(totals.incomplete)}</strong><small>See dates and trips ↓</small></a>
         {fuel && <a href="#contract-fuel" className="contract-overview-card"><span>Fuel purchased</span><strong>{loading ? "…" : money(fuel.spend)}</strong><small>Diesel and gasoline · see detail ↓</small></a>}
-        {financialAccess && <a href="#contract-schedule" className="contract-overview-card"><span>Latest USPS scheduled payment</span><strong>{schedule ? money(schedule.scheduled_payment) : "—"}</strong><small>{schedule ? `${number(schedule.trip_count)} trips · reviewed ${schedule.snapshot_date}` : "No reviewed schedule"} ↓</small></a>}
+        {financialAccess && <a href="#contract-schedule" className="contract-overview-card"><span>Latest regular USPS schedule</span><strong>{schedule ? money(schedule.scheduled_payment) : "—"}</strong><small>{schedule ? `${number(schedule.trip_count)} trips · reviewed ${schedule.snapshot_date}${schedule.temporary_peak_payment ? ` · + ${money(schedule.temporary_peak_payment)} temporary peak (${schedule.peak_effective_from}–${schedule.peak_effective_to})` : ""}` : "No reviewed schedule"} ↓</small></a>}
         {financialAccess && <a href="#contract-driver-pay" className="contract-overview-card"><span>Base pay + fringe estimate</span><strong>{estimatedPay === null ? "—" : money(estimatedPay)}</strong><small>{payStatus} ↓</small></a>}
         <a href="#contract-notes" className="contract-overview-card"><span>Trip notes</span><strong>Review</strong><small>See USPS issues ↓</small></a>
       </nav>
@@ -117,7 +118,7 @@ export default function ContractAtGlance({ contract, start, end, totals }: { con
     {financialAccess && <section className="print-only panel contract-print-financials">
       <div className="panel-heading"><div><p className="eyebrow">Selected-date financial summary</p><h2>Contract financials</h2><span>{start} – {end}</span></div></div>
       <div className="contract-financial-stats">
-        <div><span>Latest USPS scheduled payment</span><strong>{schedule ? money(schedule.scheduled_payment) : "—"}</strong></div>
+        <div><span>Latest regular USPS schedule</span><strong>{schedule ? money(schedule.scheduled_payment) : "—"}</strong>{schedule?.temporary_peak_payment ? <small style={{display:"block"}}>Temporary peak {schedule.peak_effective_from}–{schedule.peak_effective_to}: {money(schedule.temporary_peak_payment)}</small> : null}</div>
         <div><span>Saved payroll hours</span><strong>{payHours && Number(payHours.hours) > 0 ? number(Number(payHours.hours), 2) : "—"}</strong></div>
         <div><span>Base pay + fringe estimate</span><strong>{estimatedPay === null ? "—" : money(estimatedPay)}</strong></div>
         <div><span>Diesel gallons purchased</span><strong>{fuelBreakdown ? number(fuelBreakdown.diesel_gallons, 1) : "—"}</strong></div>
