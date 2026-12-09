@@ -963,3 +963,13 @@ button, input { font: inherit; }
  .timecard-detail-table .timecard-hours-col{width:.52in}
  .timecard-detail-table th:nth-child(2){text-align:center}
 }
+
+/* Keep Time Out and Hours headings fully visible. */
+.timecard-detail-table .timecard-in-col{width:11%}
+.timecard-detail-table .timecard-out-col{width:13%}
+.timecard-detail-table .timecard-hours-col{width:10%}
+@media print{
+ .timecard-detail-table .timecard-in-col{width:.68in}
+ .timecard-detail-table .timecard-out-col{width:.88in}
+ .timecard-detail-table .timecard-hours-col{width:.65in}
+}
