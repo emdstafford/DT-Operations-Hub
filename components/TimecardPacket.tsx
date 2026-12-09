@@ -41,6 +41,7 @@ const unassignedDepartment = "UNASSIGNED_DEPARTMENT";
 const hoursLabel = (hundredths: number) => (hundredths / 100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const hoursChange = (current: number, earlier: number) => `${current - earlier > 0 ? "+" : ""}${hoursLabel(current - earlier)}`;
 const dateLabel = (iso: string) => new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" }).format(new Date(`${iso}T12:00:00Z`));
+const cleanTimecardNote = (value: string) => value.trim().replace(/^(?:(?:Row|In Time|Out Time) Reason:\s*.*?)?(?:Row|In Time|Out Time) Note:\s*/i, "").trim();
 function workDate(value: string): string | null {
   const match = /^(\d{1,2})\/(\d{1,2})\/(\d{2}|\d{4})(?:\s.*)?$/.exec(value.trim()) ?? /^(\d{4})-(\d{1,2})-(\d{1,2})(?:[T\s].*)?$/.exec(value.trim());
   if (!match) return null;
@@ -66,7 +67,7 @@ function parse(source: Source | null): Result {
     if (!rawName && !cells[col.last]?.trim() && !cells[col.first]?.trim() && !cells[col.inTime]?.trim() && !cells[col.outTime]?.trim() && / total$/i.test(rawContract)) { subtotals++; continue; }
     if ((cells[col.payCode] ?? "").trim().toUpperCase() === "PTO") { pto++; continue; }
     const date = workDate(cells[col.inTime] ?? "") ?? (source.dateColumn >= 0 ? workDate(cells[source.dateColumn] ?? "") : null);
-    const note = source.noteColumn >= 0 ? (cells[source.noteColumn] ?? "").trim() : "";
+    const note = source.noteColumn >= 0 ? cleanTimecardNote(cells[source.noteColumn] ?? "") : "";
     const hourText = (cells[col.hours] ?? "").trim().replaceAll(",", "");
     const hours = Number(hourText);
     const contract = rawContract ? normalizeTimecardContract(rawContract) : unassignedDepartment;
@@ -106,7 +107,7 @@ function clock(value: string) {
   return value.trim() || "—";
 }
 function TimecardRows({ rows }: { rows: Shift[] }) {
-  return <section className="timecard-period"><table className="data-table timecard-detail-table"><colgroup><col className="timecard-date-col" /><col className="timecard-note-col" /><col className="timecard-punch-col" /><col className="timecard-punch-col" /><col className="timecard-hours-col" /></colgroup><thead><tr><th>Date</th><th>Notes</th><th>Time In</th><th>Time Out</th><th>Hours</th></tr></thead><tbody>{rows.map((row, index) => <tr key={`${row.inTime}-${index}`}><td>{dateLabel(row.date)}</td><td className="timecard-note-cell" title={row.note || undefined}>{row.note || ""}</td><td>{clock(row.inTime)}</td><td>{clock(row.outTime)}</td><td>{hoursLabel(row.hundredths)}</td></tr>)}</tbody></table></section>;
+  return <section className="timecard-period"><table className="data-table timecard-detail-table"><colgroup><col className="timecard-date-col" /><col className="timecard-note-col" /><col className="timecard-punch-col" /><col className="timecard-punch-col" /><col className="timecard-hours-col" /></colgroup><thead><tr><th>Date</th><th>Notes</th><th>Time In</th><th>Time Out</th><th>Hours</th></tr></thead><tbody>{rows.map((row, index) => <tr key={`${row.inTime}-${index}`}><td>{dateLabel(row.date)}</td><td className="timecard-note-cell" title={cleanTimecardNote(row.note || "") || undefined}>{cleanTimecardNote(row.note || "")}</td><td>{clock(row.inTime)}</td><td>{clock(row.outTime)}</td><td>{hoursLabel(row.hundredths)}</td></tr>)}</tbody></table></section>;
 }
 function HoursInline({ current, previous, currentName }: { current: number; previous: { name: string; hours: number | null } | null; currentName: string }) {
   return <span className="timecard-compare-inline">{previous && <span>Previous {previous.name}: <b>{previous.hours === null ? "Not matched" : hoursLabel(previous.hours)}</b></span>}<span>Current {currentName}: <b>{hoursLabel(current)}</b></span>{previous && previous.hours !== null && <span className={current < previous.hours ? "timecard-hours-down" : current > previous.hours ? "timecard-hours-up" : ""}>Change from last payroll: <b>{hoursChange(current, previous.hours)}</b></span>}</span>;
