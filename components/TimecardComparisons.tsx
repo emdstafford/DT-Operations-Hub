@@ -6,7 +6,7 @@ import { normalizeTimecardContract } from "@/lib/timecardContracts";
 
 export type TimecardSummaryEntry = { contract: string; employeeId: string; name: string; hundredths: number };
 export type TimecardDailyEntry = { date: string; contract: string; hundredths: number };
-export type TimecardDetailEntry = { contract: string; last: string; first: string; employeeId: string; date: string; inTime: string; outTime: string; hundredths: number };
+export type TimecardDetailEntry = { contract: string; last: string; first: string; employeeId: string; date: string; note?: string; inTime: string; outTime: string; hundredths: number };
 export type SavedReport = { id: string; payroll_name: string; pay_date: string; period_start: string; period_end: string; source_file: string; saved_at: string; summary: TimecardSummaryEntry[] };
 export type Comparison = { key: string; label: string; previous: number; current: number; delta: number; kind: "changed" | "new" | "missing" };
 const fmt = (hundredths: number) => (hundredths / 100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });

@@ -882,3 +882,21 @@ button, input { font: inherit; }
   .site-header .sidebar-user { gap: 0; padding: 4px; }
   .site-header .sidebar-user .nav-button { font-size: .72rem; padding: 7px 6px; }
 }
+
+/* Payroll timecard notes stay on one line; punch columns sit at the right edge. */
+.timecard-detail-table{width:100%!important;min-width:0!important;table-layout:fixed}
+.timecard-detail-table th,.timecard-detail-table td{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.timecard-detail-table .timecard-date-col{width:16%}
+.timecard-detail-table .timecard-note-col{width:auto}
+.timecard-detail-table .timecard-punch-col{width:13%}
+.timecard-detail-table .timecard-hours-col{width:10%}
+.timecard-detail-table th:nth-child(n+3),.timecard-detail-table td:nth-child(n+3){text-align:right}
+.timecard-detail-table .timecard-note-cell{text-align:left}
+@media print{
+ .timecard-period{overflow:hidden}
+ .timecard-detail-table{width:100%!important;min-width:0!important;font-size:8pt}
+ .timecard-detail-table th,.timecard-detail-table td{padding:4px 5px!important}
+ .timecard-detail-table .timecard-date-col{width:1.12in}
+ .timecard-detail-table .timecard-punch-col{width:.78in}
+ .timecard-detail-table .timecard-hours-col{width:.62in}
+}
