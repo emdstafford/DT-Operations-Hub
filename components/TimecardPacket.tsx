@@ -41,7 +41,7 @@ const unassignedDepartment = "UNASSIGNED_DEPARTMENT";
 const hoursLabel = (hundredths: number) => (hundredths / 100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const hoursChange = (current: number, earlier: number) => `${current - earlier > 0 ? "+" : ""}${hoursLabel(current - earlier)}`;
 const dateLabel = (iso: string) => new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" }).format(new Date(`${iso}T12:00:00Z`));
-const cleanTimecardNote = (value: string) => value.trim().replace(/^(?:Row Reason:\\s*.*?\\s*)?Row Note:\\s*/i, "").trim();
+const cleanTimecardNote = (value: string) => value.trim().replace(/^(?:(?:Row|In Time|Out Time) Reason:\s*.*?)?(?:Row|In Time|Out Time) Note:\s*/i, "").trim();
 function workDate(value: string): string | null {
   const match = /^(\d{1,2})\/(\d{1,2})\/(\d{2}|\d{4})(?:\s.*)?$/.exec(value.trim()) ?? /^(\d{4})-(\d{1,2})-(\d{1,2})(?:[T\s].*)?$/.exec(value.trim());
   if (!match) return null;
