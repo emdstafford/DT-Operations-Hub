@@ -10,8 +10,8 @@ import { normalizeTimecardContract } from "@/lib/timecardContracts";
 
 type Field = "last" | "first" | "contract" | "inTime" | "outTime" | "hours" | "payCode";
 type Columns = Record<Field, number>;
-type Source = { name: string; sheets: Record<string, string[][]>; sheet: string; headerRow: number; columns: Columns; dateColumn: number; employeeIdColumn: number; combinedNameColumn: number };
-type Shift = { contract: string; last: string; first: string; employeeId: string; date: string; inTime: string; outTime: string; payCode: string; hundredths: number };
+type Source = { name: string; sheets: Record<string, string[][]>; sheet: string; headerRow: number; columns: Columns; dateColumn: number; noteColumn: number; employeeIdColumn: number; combinedNameColumn: number };
+type Shift = { contract: string; last: string; first: string; employeeId: string; date: string; note: string; inTime: string; outTime: string; payCode: string; hundredths: number };
 type InvalidRow = { line: number; name: string; contract: string; date: string; hours: string; reason: string };
 type Result = { rows: Shift[]; invalid: number; invalidRows: InvalidRow[]; pto: number; subtotals: number; unassigned: number };
 type Assignment = { contract_number: string; supervisor: string; start_date: string; end_date: string | null };
@@ -25,6 +25,7 @@ const aliases: Record<Field, string[]> = {
 const normalize = (s: string) => s.trim().toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 const detect = (headings: string[], field: Field) => headings.findIndex((name) => aliases[field].includes(normalize(name)));
 const detectDate = (headings: string[]) => headings.findIndex((name) => ["pay date", "work date", "worked date", "date", "shift date"].includes(normalize(name)));
+const detectNotes = (headings: string[]) => headings.findIndex((name) => ["note", "notes", "comment", "comments", "remark", "remarks"].includes(normalize(name)));
 const detectEmployeeId = (headings: string[]) => headings.findIndex((name) => ["position id", "employee id", "file number", "file #"].includes(normalize(name)));
 const detectCombinedName = (headings: string[]) => headings.findIndex((name) => ["payroll name", "employee name", "driver name", "full name"].includes(normalize(name)));
 const detectColumns = (headings: string[]): Columns => Object.fromEntries(fields.map((field) => [field, detect(headings, field)])) as Columns;
@@ -65,6 +66,7 @@ function parse(source: Source | null): Result {
     if (!rawName && !cells[col.last]?.trim() && !cells[col.first]?.trim() && !cells[col.inTime]?.trim() && !cells[col.outTime]?.trim() && / total$/i.test(rawContract)) { subtotals++; continue; }
     if ((cells[col.payCode] ?? "").trim().toUpperCase() === "PTO") { pto++; continue; }
     const date = workDate(cells[col.inTime] ?? "") ?? (source.dateColumn >= 0 ? workDate(cells[source.dateColumn] ?? "") : null);
+    const note = source.noteColumn >= 0 ? (cells[source.noteColumn] ?? "").trim() : "";
     const hourText = (cells[col.hours] ?? "").trim().replaceAll(",", "");
     const hours = Number(hourText);
     const contract = rawContract ? normalizeTimecardContract(rawContract) : unassignedDepartment;
@@ -76,7 +78,7 @@ function parse(source: Source | null): Result {
     if (reason) { invalidRows.push({ line: source.headerRow + index + 2, name: `${first} ${last}`.trim(), contract: rawContract, date: source.dateColumn >= 0 ? (cells[source.dateColumn] ?? "") : (cells[col.inTime] ?? ""), hours: hourText, reason }); continue; }
     if (!rawContract) unassigned++;
     const employeeId = (cells[source.employeeIdColumn] ?? "").trim() || `name:${last.toLowerCase()}|${first.toLowerCase()}`;
-    rows.push({ contract, last, first, employeeId, date: date!, inTime: (cells[col.inTime] ?? "").trim(), outTime: (cells[col.outTime] ?? "").trim(), payCode: (cells[col.payCode] ?? "").trim(), hundredths: Math.round(hours * 100) });
+    rows.push({ contract, last, first, employeeId, date: date!, note, inTime: (cells[col.inTime] ?? "").trim(), outTime: (cells[col.outTime] ?? "").trim(), payCode: (cells[col.payCode] ?? "").trim(), hundredths: Math.round(hours * 100) });
   }
   return { rows, invalid: invalidRows.length, invalidRows, pto, subtotals, unassigned };
 }
@@ -95,7 +97,7 @@ async function sourceFromFile(upload: File): Promise<Source> {
   const best = choices.sort((a, b) => b.score - a.score)[0];
   if (!best) throw new Error("This report has no readable sheets or rows.");
   const headings = sheets[best.sheet][best.headerRow];
-  return { name: upload.name, sheets, sheet: best.sheet, headerRow: best.headerRow, columns: detectColumns(headings), dateColumn: detectDate(headings), employeeIdColumn: detectEmployeeId(headings), combinedNameColumn: detectCombinedName(headings) };
+  return { name: upload.name, sheets, sheet: best.sheet, headerRow: best.headerRow, columns: detectColumns(headings), dateColumn: detectDate(headings), noteColumn: detectNotes(headings), employeeIdColumn: detectEmployeeId(headings), combinedNameColumn: detectCombinedName(headings) };
 }
 
 function clock(value: string) {
@@ -104,7 +106,7 @@ function clock(value: string) {
   return value.trim() || "—";
 }
 function TimecardRows({ rows }: { rows: Shift[] }) {
-  return <section className="timecard-period"><table className="data-table"><thead><tr><th>Date</th><th>Time In</th><th>Time Out</th><th>Hours</th></tr></thead><tbody>{rows.map((row, index) => <tr key={`${row.inTime}-${index}`}><td>{dateLabel(row.date)}</td><td>{clock(row.inTime)}</td><td>{clock(row.outTime)}</td><td>{hoursLabel(row.hundredths)}</td></tr>)}</tbody></table></section>;
+  return <section className="timecard-period"><table className="data-table timecard-detail-table"><colgroup><col className="timecard-date-col" /><col className="timecard-note-col" /><col className="timecard-punch-col" /><col className="timecard-punch-col" /><col className="timecard-hours-col" /></colgroup><thead><tr><th>Date</th><th>Notes</th><th>Time In</th><th>Time Out</th><th>Hours</th></tr></thead><tbody>{rows.map((row, index) => <tr key={`${row.inTime}-${index}`}><td>{dateLabel(row.date)}</td><td className="timecard-note-cell" title={row.note || undefined}>{row.note || ""}</td><td>{clock(row.inTime)}</td><td>{clock(row.outTime)}</td><td>{hoursLabel(row.hundredths)}</td></tr>)}</tbody></table></section>;
 }
 function HoursInline({ current, previous, currentName }: { current: number; previous: { name: string; hours: number | null } | null; currentName: string }) {
   return <span className="timecard-compare-inline">{previous && <span>Previous {previous.name}: <b>{previous.hours === null ? "Not matched" : hoursLabel(previous.hours)}</b></span>}<span>Current {currentName}: <b>{hoursLabel(current)}</b></span>{previous && previous.hours !== null && <span className={current < previous.hours ? "timecard-hours-down" : current > previous.hours ? "timecard-hours-up" : ""}>Change from last payroll: <b>{hoursChange(current, previous.hours)}</b></span>}</span>;
@@ -304,7 +306,7 @@ export default function TimecardPacket({ reprintMode = false }: { reprintMode?: 
     }
     return [...totals.values()].filter((entry) => entry.hundredths > 0);
   }, [result.rows]);
-  const detailRows = useMemo<TimecardDetailEntry[]>(() => result.rows.map((row) => ({ contract: row.contract, last: row.last, first: row.first, employeeId: row.employeeId, date: row.date, inTime: row.inTime, outTime: row.outTime, hundredths: row.hundredths })), [result.rows]);
+  const detailRows = useMemo<TimecardDetailEntry[]>(() => result.rows.map((row) => ({ contract: row.contract, last: row.last, first: row.first, employeeId: row.employeeId, date: row.date, note: row.note, inTime: row.inTime, outTime: row.outTime, hundredths: row.hundredths })), [result.rows]);
   const unassigned = supervisorStatus === "ready" ? printContracts.filter(({ contract, people }) => contract !== unassignedDepartment && !approvedWithoutSupervisor.has(contract.trim().toUpperCase()) && !supervisorsFor(contract, people.flatMap((person) => person.rows)).length) : [];
   const knownSupervisors = [...new Set([...supervisorChoices, ...assignments.map((item) => item.supervisor), ...currentAssignments.map((item) => item.supervisor)].map((name) => name.trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b));
   async function assignSupervisor(contract: string, rows: Shift[]) {
