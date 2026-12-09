@@ -951,3 +951,15 @@ button, input { font: inherit; }
 
 /* Keep the upload label readable against the navy button. */
 .timecard-payroll-fields .timecard-report-picker>.timecard-file-button{color:#fff}
+
+/* Give payroll notes more width between Date and Time In. */
+.timecard-detail-table .timecard-date-col{width:14%}
+.timecard-detail-table .timecard-punch-col{width:12%}
+.timecard-detail-table .timecard-hours-col{width:9%}
+.timecard-detail-table th:nth-child(2){text-align:center}
+@media print{
+ .timecard-detail-table .timecard-date-col{width:1.05in}
+ .timecard-detail-table .timecard-punch-col{width:.72in}
+ .timecard-detail-table .timecard-hours-col{width:.58in}
+ .timecard-detail-table th:nth-child(2){text-align:center}
+}
