@@ -900,3 +900,24 @@ button, input { font: inherit; }
  .timecard-detail-table .timecard-punch-col{width:.78in}
  .timecard-detail-table .timecard-hours-col{width:.62in}
 }
+
+/* Align the Timecard Report upload and payroll fields. */
+.timecard-settings{overflow:hidden}
+.timecard-settings>summary{padding:14px 20px;line-height:1.35}
+.timecard-settings>.panel-heading{display:flex;align-items:center;justify-content:space-between;gap:16px;margin:0;padding:13px 20px;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+.timecard-settings>.panel-heading>div{min-width:0}
+.timecard-settings>.panel-heading h2{margin:0;color:var(--navy-deep);font-size:1rem}
+.timecard-settings>.panel-heading span{max-width:100%;overflow-wrap:anywhere;color:var(--muted);font-size:.78rem}
+.timecard-settings .timecard-file-button{display:flex;align-items:center;justify-content:center;min-width:132px;min-height:40px;padding:8px 14px}
+.timecard-payroll-fields{display:grid;grid-template-columns:minmax(0,340px);gap:8px;padding:16px 20px 18px}
+.timecard-payroll-fields label{min-width:0}
+.timecard-payroll-fields input{width:100%;max-width:100%;box-sizing:border-box}
+.timecard-payroll-fields>span{display:block;max-width:700px;color:var(--muted);font-size:.78rem;line-height:1.45}
+.timecard-actions{align-items:center}
+.timecard-actions span{max-width:72ch;line-height:1.45}
+@media(max-width:560px){
+ .timecard-settings>.panel-heading{align-items:stretch;flex-direction:column}
+ .timecard-settings .timecard-file-button{align-self:flex-start}
+ .timecard-payroll-fields{grid-template-columns:minmax(0,1fr);padding-right:15px;padding-left:15px}
+ .timecard-actions{align-items:stretch}
+}
