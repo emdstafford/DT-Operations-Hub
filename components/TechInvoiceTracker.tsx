@@ -49,7 +49,7 @@ const invoiceCategories = ["Software", "Equipment", "Internet", "Phones", "IT su
 const billingFrequencyLabels: Record<BillingFrequency, string> = { one_time: "One-time", monthly: "Monthly", biweekly: "Biweekly", yearly: "Yearly" };
 const emptyDraft: InvoiceDraft = { vendor: "", invoice_number: "", account_number: "", billing_frequency: "one_time", reminder_days_before: 0, description: "", category: "Software", invoice_date: "", due_date: "", amount: 0, status: "open", paid_at: "", notes: "" };
 function normalizeInvoiceVendor(value: string) {
-  const vendor = value.trim().replace(/\\s+/g, " ");
+  const vendor = value.trim().replace(/\s+/g, " ");
   return vendor.toLocaleLowerCase() === "north american dispatch systems llc" ? "LoadTrek" : vendor;
 }
 function isLoadTrekVendor(value: string) {
@@ -446,7 +446,7 @@ export default function TechInvoiceTracker() {
           <label>Invoice date<input type="date" value={draft.invoice_date} onChange={(e) => setDraft(applyLoadTrekDefaults({ ...draft, invoice_date: e.target.value }))} /></label>
           <label>Due date<input required type="date" value={draft.due_date} onChange={(e) => setDraft({ ...draft, due_date: e.target.value })} /></label>
           <label>Amount<input required type="number" min="0.01" step="0.01" value={draft.amount || ""} onChange={(e) => setDraft({ ...draft, amount: Number(e.target.value) })} placeholder="0.00" /></label>
-          <label>Payment status<select value={draft.status} onChange={(e) => setDraft({ ...draft, status: e.target.value as "open" | "paid", paid_at: e.target.value === "paid" ? draft.paid_at || today() : "" })}><option value="open">Unpaid</option><option value="paid">Paid</option></select></label>
+          <label>Payment status<select value={draft.status} onChange={(e) => setDraft(applyLoadTrekDefaults({ ...draft, status: e.target.value as "open" | "paid", paid_at: e.target.value === "paid" ? draft.paid_at || today() : "" }))}><option value="open">Unpaid</option><option value="paid">Paid</option></select></label>
           {draft.status === "paid" && <label>Payment date<input required type="date" value={draft.paid_at} onChange={(e) => setDraft({ ...draft, paid_at: e.target.value })} /></label>}
           <label className="invoice-notes-field">Notes <span className="optional">(optional)</span><textarea rows={2} maxLength={1000} value={draft.notes} onChange={(e) => setDraft({ ...draft, notes: e.target.value })} /></label>
         </div>
