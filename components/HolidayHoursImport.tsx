@@ -27,6 +27,7 @@ export default function HolidayHoursImport() {
   const [employeeSearch, setEmployeeSearch] = useState("");
   const [sortKey, setSortKey] = useState<SortKey>("employeeName");
   const [sortDirection, setSortDirection] = useState<"asc" | "desc">("asc");
+  const [editedHolidayHours, setEditedHolidayHours] = useState<Record<string, string>>({});
   const [error, setError] = useState("");
   const [historyMessage, setHistoryMessage] = useState("");
   const [historyError, setHistoryError] = useState("");
@@ -34,13 +35,18 @@ export default function HolidayHoursImport() {
   const result = useMemo<HolidayHoursImportResult | null>(() => sourceCsv
     ? createHolidayHoursImport(sourceCsv, holidayCount)
     : null, [sourceCsv, holidayCount]);
+  const effectiveRows = useMemo(() => result?.rows.map((row) => {
+    const key = `${row.companyCode}\\u0000${row.fileNumber}`;
+    const editedValue = editedHolidayHours[key];
+    const editedAmount = editedValue === undefined || editedValue.trim() === "" ? row.holidayHours : Number(editedValue);
+    return { ...row, holidayHours: Number.isFinite(editedAmount) && editedAmount >= 0 ? editedAmount : row.holidayHours };
+  }) ?? [], [result, editedHolidayHours]);
   const matchingRows = useMemo(() => {
-    if (!result) return [];
     const query = employeeSearch.trim().toLocaleLowerCase();
     return query
-      ? result.rows.filter((row) => row.employeeName.toLocaleLowerCase().includes(query) || row.fileNumber.toLocaleLowerCase().includes(query))
-      : result.rows;
-  }, [result, employeeSearch]);
+      ? effectiveRows.filter((row) => row.employeeName.toLocaleLowerCase().includes(query) || row.fileNumber.toLocaleLowerCase().includes(query))
+      : effectiveRows;
+  }, [effectiveRows, employeeSearch]);
   const sortedRows = useMemo(() => [...matchingRows].sort((a, b) => {
     const left = a[sortKey];
     const right = b[sortKey];
@@ -214,7 +220,7 @@ export default function HolidayHoursImport() {
 
   function downloadImport() {
     if (!result) return;
-    const blob = new Blob([holidayHoursImportCsv(result.rows)], { type: "text/csv;charset=utf-8" });
+    const blob = new Blob([holidayHoursImportCsv(effectiveRows)], { type: "text/csv;charset=utf-8" });
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;
@@ -296,7 +302,7 @@ export default function HolidayHoursImport() {
         <article><span>Salary employees excluded</span><strong>{result.excludedEmployeeCount.toLocaleString()}</strong></article>
         <article><span>Source hours (all classes)</span><strong>{number(result.totalSourceHours)}</strong></article>
         <article><span>Employees at {holidayCount === 2 ? "16.00" : "8.00"} hours</span><strong>{result.cappedEmployeeCount.toLocaleString()}</strong></article>
-        <article><span>Total holiday hours</span><strong>{number(result.totalHolidayHours)}</strong></article>
+        <article><span>Total holiday hours</span><strong>{number(effectiveRows.reduce((total, row) => total + row.holidayHours, 0))}</strong></article>
       </section>
 
       <section id="holiday-review-print" className="panel payroll-results">
@@ -311,12 +317,12 @@ export default function HolidayHoursImport() {
           <div><p className="eyebrow">Step 2</p><h2>Review calculated hours</h2><span>{fileName} · {holidayCount} {holidayCount === 1 ? "holiday" : "holidays"}</span><span>Employee names appear in this review. The ADP import CSV keeps its required columns.</span></div>
           <div className="payroll-result-actions"><button type="button" className="secondary-button" onClick={printReview}>Print review</button><button type="button" className="secondary-button" onClick={reset}>Start over</button><button type="button" className="upload-button" onClick={downloadImport}>Download import CSV</button></div>
         </div>
-        <label className="holiday-employee-search">Find employee by name or file number<input type="search" value={employeeSearch} onChange={(event) => setEmployeeSearch(event.target.value)} placeholder="Name or file number" /></label>
+        <label className="holiday-employee-search">Find employee by name or file number<input type="search" value={employeeSearch} onChange={(event) => setEmployeeSearch(event.target.value)} placeholder="Name or file number" /></label><p className="holiday-edit-note">You can adjust Hours 3 Amount here. The total and downloaded import CSV use your edited amounts.</p>
         <div className="table-scroll">
           <table className="data-table payroll-preview-table">
             <thead><tr><th>Co Code</th><th>Batch ID</th><th>{sortLabel("employeeName", "Employee Name")}</th><th>{sortLabel("fileNumber", "File #")}</th><th>{sortLabel("payClass", "Pay Class")}</th><th>Hours 3 Code</th><th>{sortLabel("totalHours", "Combined source hours")}</th><th>{sortLabel("sourceRows", "Source rows")}</th><th>{sortLabel("holidayHours", "Hours 3 Amount")}</th></tr></thead>
             <tbody>{previewRows.map((row) => <tr key={`${row.companyCode}-${row.fileNumber}`}>
-              <td>HNE</td><td>Holiday</td><td>{row.employeeName}</td><td>{row.fileNumber}</td><td>{row.payClass}</td><td>HOL</td><td>{number(row.totalHours)}</td><td>{row.sourceRows}</td><td><strong>{number(row.holidayHours)}</strong></td>
+              <td>HNE</td><td>Holiday</td><td>{row.employeeName}</td><td>{row.fileNumber}</td><td>{row.payClass}</td><td>HOL</td><td>{number(row.totalHours)}</td><td>{row.sourceRows}</td><td><input className="holiday-hours-edit" type="number" min="0" max={8 * holidayCount} step="0.01" aria-label={`Hours 3 Amount for ${row.employeeName}`} value={editedHolidayHours[`${row.companyCode}\\u0000${row.fileNumber}`] ?? row.holidayHours.toFixed(2)} onChange={(event) => setEditedHolidayHours((current) => ({ ...current, [`${row.companyCode}\\u0000${row.fileNumber}`]: event.target.value }))} onBlur={(event) => { if (event.target.value.trim() === "") setEditedHolidayHours((current) => { const next = { ...current }; delete next[`${row.companyCode}\\u0000${row.fileNumber}`]; return next; }); }} /><span className="holiday-hours-print-value">{number(row.holidayHours)}</span></td>
             </tr>)}{previewRows.length === 0 && <tr><td colSpan={9}>No employees match that name or file number.</td></tr>}</tbody>
           </table>
         </div>
