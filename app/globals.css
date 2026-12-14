@@ -982,6 +982,11 @@ button, input { font: inherit; }
 .holiday-hours-edit:focus{outline:2px solid #3b82b8;outline-offset:1px}
 .holiday-hours-print-value{display:none}
 .holiday-edit-note{margin:0 0 10px;color:#46586a;font-size:.9rem}
+.holiday-pay-group-selector{grid-column:1/-1;display:flex;align-items:center;gap:14px;margin:0;padding:8px 10px;border:1px solid #c4d0d9;border-radius:8px}
+.holiday-pay-group-selector legend{padding:0 4px;color:#153657;font-size:.7rem;font-weight:800}
+.holiday-pay-group-selector label{display:flex!important;align-items:center;gap:6px!important;color:#153657;font-size:.8rem!important;font-weight:700!important}
+.holiday-pay-group-selector input[type=checkbox]{width:16px!important;min-width:16px;min-height:16px!important;margin:0;accent-color:#153657}
+
 .holiday-print-title,.holiday-print-all{display:none}
 @media print{
  body *{visibility:hidden!important}
