@@ -88,6 +88,7 @@ export default function HolidayHoursImport() {
     setPendingFile(null);
     setSourceCsv("");
     setEmployeeSearch("");
+    setEditedHolidayHours({});
     setFileName(file.name);
     try {
       if (holidays.some((holiday) => !holiday.name.trim() || !holiday.date)) {
@@ -206,6 +207,7 @@ export default function HolidayHoursImport() {
     setSourceCsv("");
     setFileName("");
     setEmployeeSearch("");
+    setEditedHolidayHours({});
     setError("");
     setHistoryMessage("");
     setHistoryError("");
@@ -235,6 +237,7 @@ export default function HolidayHoursImport() {
     setSourceCsv("");
     setFileName("");
     setEmployeeSearch("");
+    setEditedHolidayHours({});
     setError("");
     setHistoryMessage("");
     setHistoryError("");
