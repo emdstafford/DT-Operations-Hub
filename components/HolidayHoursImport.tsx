@@ -330,7 +330,7 @@ export default function HolidayHoursImport() {
       </ol>
       <div className="calculation-note">
         <strong>Calculation used</strong>
-        <span><strong>Pay Group 1 — {holidays.filter((holiday) => holiday.payGroups.includes("Pay Group 1")).map((holiday) => holiday.name.trim()).filter(Boolean).join(" + ") || "No holidays assigned"}:</strong> BIRM Supervisor, Drivers Salary Clocking, Offsite Mechanics FT, and Manager Salary receive 8.00 hours per holiday.</span>
+        <span><strong>Pay Group 1 — {holidays.filter((holiday) => holiday.payGroups.includes("Pay Group 1")).map((holiday) => holiday.name.trim()).filter(Boolean).join(" + ") || "No holidays assigned"}:</strong> BIRM Supervisor, Drivers Salary Clocking, Offsite Mechanics FT, Office Staff FT, and Manager Salary receive 8.00 hours per holiday.</span>
         <span><strong>Pay Group 2 — {holidays.filter((holiday) => holiday.payGroups.includes("Pay Group 2")).map((holiday) => holiday.name.trim()).filter(Boolean).join(" + ") || "No holidays assigned"}:</strong> Office FT, Mechanics FT, and Salary Manager receive 8.00 hours per holiday.</span>
         <span>Drivers FT, Drivers PT, and other applicable pay classes use PTO-inclusive timecard hours ÷ 2 ÷ 40 × 8, rounded to two decimals and capped at 8.00 hours per holiday.</span>
       </div>
