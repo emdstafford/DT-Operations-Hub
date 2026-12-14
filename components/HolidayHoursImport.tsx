@@ -104,6 +104,7 @@ export default function HolidayHoursImport() {
     setSourceCsv("");
     setEmployeeSearch("");
     setEditedHolidayHours({});
+    setSortHolidayHours({});
     setFileName(file.name);
     try {
       if (holidays.some((holiday) => !holiday.name.trim() || !holiday.date || holiday.payGroups.length === 0)) {
@@ -231,6 +232,7 @@ export default function HolidayHoursImport() {
     setFileName("");
     setEmployeeSearch("");
     setEditedHolidayHours({});
+    setSortHolidayHours({});
     setError("");
     setHistoryMessage("");
     setHistoryError("");
@@ -271,6 +273,7 @@ export default function HolidayHoursImport() {
     setFileName("");
     setEmployeeSearch("");
     setEditedHolidayHours({});
+    setSortHolidayHours({});
     setError("");
     setHistoryMessage("");
     setHistoryError("");
@@ -302,7 +305,7 @@ export default function HolidayHoursImport() {
         </div>)}</div>
         <label className={`upload-button payroll-file-button ${holidays.some((holiday) => !holiday.name.trim() || !holiday.date || holiday.payGroups.length === 0) ? "disabled" : ""}`}>
           {fileName ? "Choose a different file" : "Choose source CSV"}
-          <input ref={inputRef} type="file" accept=".csv,text/csv" disabled={holidays.some((holiday) => !holiday.name.trim() || !holiday.date)} onChange={(event) => {
+          <input ref={inputRef} type="file" accept=".csv,text/csv" disabled={holidays.some((holiday) => !holiday.name.trim() || !holiday.date || holiday.payGroups.length === 0)} onChange={(event) => {
             const file = event.target.files?.[0];
             if (file) void processFile(file);
           }} />
@@ -318,7 +321,7 @@ export default function HolidayHoursImport() {
         <li><strong>Select Employee Hours for Holiday Import File.</strong></li>
         <li><strong>Set Employee Information Effective Date As of.</strong> Choose the specific date needed for this holiday-hours calculation.</li>
         <li><strong>Select Run and download the report as a CSV.</strong> Keep the Employee Name, Company Code, File Number, Hours, and Pay Class columns. First Name and Last Name columns are also accepted.</li>
-        <li><strong>Select whether this import covers one or two holidays, then enter each holiday name and date.</strong> The file chooser becomes available after holiday names and dates are complete.</li>
+        <li><strong>Select one or two holidays, enter each holiday name and date, and choose Pay Group 1, Pay Group 2, or both for each holiday.</strong> Both groups are selected by default. The file chooser becomes available after each holiday has a name, date, and at least one selected pay group.</li>
         <li><strong>Upload the downloaded CSV above.</strong> The Hub adds every Hours row for the same employee, including PTO, applies the employee’s Pay Class rule, checks for duplicates, and automatically saves the summary and searchable employee calculations to Holiday Hours History.</li>
         <li><strong>Review the results.</strong> Check the employees in the import, excluded salary employees, source hours across all classes, employees capped at 8.00, and several individual employees.</li>
         <li><strong>Download the import CSV.</strong> The file is named epihne23.csv and contains Co Code, Batch ID, File #, Hours 3 Code, and Hours 3 Amount.</li>
