@@ -23,14 +23,32 @@ function normalizePayClass(value: string) {
   return value.trim().toLowerCase().replace(/[^a-z0-9]/g, "");
 }
 
-function isExcludedPayClass(payClass: string) {
-  const normalized = normalizePayClass(payClass);
-  return normalized === "salary" || normalized === "salarymanager" || normalized === "managersalary";
+const NO_HOLIDAY_EMPLOYEE_IDS = new Set([
+  "HNE001003",
+  "HNE003386",
+  "HNE003385",
+  "HNE003387",
+]);
+
+function isExcludedEmployee(companyCode: string, fileNumber: string) {
+  const employeeId = `${companyCode}${fileNumber}`.toUpperCase().replace(/[^A-Z0-9]/g, "");
+  return NO_HOLIDAY_EMPLOYEE_IDS.has(employeeId);
 }
 
 function hasFixedEightHourHoliday(payClass: string) {
   const normalized = normalizePayClass(payClass);
-  return normalized === "mechanicft" || normalized === "mechanicsft" || normalized === "officeft" || normalized === "officestaffft";
+  return [
+    "mechanicft",
+    "mechanicsft",
+    "offsitemechanicsft",
+    "officeft",
+    "officestaffft",
+    "birmsupervisor",
+    "driverssalaryclocking",
+    "salary",
+    "salarymanager",
+    "managersalary",
+  ].includes(normalized);
 }
 
 function normalizeHeader(value: string) {
@@ -169,8 +187,8 @@ export function createHolidayHoursImport(
   });
 
   const allEmployees = [...totals.values()];
-  const excludedEmployeeCount = allEmployees.filter((employee) => isExcludedPayClass(employee.payClass)).length;
-  const includedEmployees = allEmployees.filter((employee) => !isExcludedPayClass(employee.payClass));
+  const excludedEmployeeCount = allEmployees.filter((employee) => isExcludedEmployee(employee.companyCode, employee.fileNumber)).length;
+  const includedEmployees = allEmployees.filter((employee) => !isExcludedEmployee(employee.companyCode, employee.fileNumber));
   const holidayTotalsHundredths = Array.from({ length: holidayCount }, () => 0);
   const holidayAtEightEmployeeCounts = Array.from({ length: holidayCount }, () => 0);
   const rows = includedEmployees
