@@ -239,7 +239,7 @@ export default function HolidayHoursImport() {
     if (inputRef.current) inputRef.current.value = "";
   }
 
-  function updateHoliday(index: number, field: keyof HolidayDraft, value: string) {
+  function updateHoliday(index: number, field: "name" | "date", value: string) {
     setHolidays((current) => current.map((holiday, holidayIndex) => holidayIndex === index
       ? { ...holiday, [field]: value }
       : holiday));
