@@ -323,7 +323,7 @@ export default function HolidayHoursImport() {
         <li><strong>Select Run and download the report as a CSV.</strong> Keep the Employee Name, Company Code, File Number, Hours, and Pay Class columns. First Name and Last Name columns are also accepted.</li>
         <li><strong>Select one or two holidays, enter each holiday name and date, and choose Pay Group 1, Pay Group 2, or both for each holiday.</strong> Both groups are selected by default. The file chooser becomes available after each holiday has a name, date, and at least one selected pay group.</li>
         <li><strong>Upload the downloaded CSV above.</strong> The Hub adds every Hours row for the same employee, including PTO, applies the employee’s Pay Class rule, checks for duplicates, and automatically saves the summary and searchable employee calculations to Holiday Hours History.</li>
-        <li><strong>Review the results.</strong> Check the employees in the import, excluded salary employees, source hours across all classes, employees capped at 8.00, and several individual employees.</li>
+        <li><strong>Review the results.</strong> Check employees by pay group, source hours across all classes, employees at the holiday cap, and several individual employees.</li>
         <li><strong>Download the import file named exactly epihne23.csv.</strong> Keep the filename unchanged. It contains Co Code, Batch ID, File #, Hours 3 Code, and Hours 3 Amount.</li>
         <li><strong>In ADP, go to Payroll Dashboard.</strong> Select Manage Payroll, then go to Worksheets.</li>
         <li><strong>Select Import File and choose the downloaded CSV.</strong> Review the ADP import preview and any warnings before completing the import.</li>
