@@ -359,7 +359,7 @@ export default function HolidayHoursImport() {
         </div>
         <div className="panel-heading payroll-result-heading">
           <div><p className="eyebrow">Step 2</p><h2>Review calculated hours</h2><span>{fileName} · {holidayCount} {holidayCount === 1 ? "holiday" : "holidays"}</span><span>Employee names appear in this review. The ADP import CSV keeps its required columns.</span></div>
-          <div className="payroll-result-actions"><button type="button" className="secondary-button" onClick={printReview}>Print review</button><button type="button" className="secondary-button" onClick={reset}>Start over</button><button type="button" className="upload-button" onClick={downloadImport}>Download epihne23.csv</button></div>
+          <div className="payroll-result-actions"><button type="button" className="secondary-button" onClick={printReview}>Print review</button><button type="button" className="secondary-button" onClick={reset}>Start over</button><button type="button" className="upload-button" onClick={downloadImport}>Download for ADP</button></div>
         </div>
         <label className="holiday-employee-search">Find employee by name or file number<input type="search" value={employeeSearch} onChange={(event) => setEmployeeSearch(event.target.value)} placeholder="Name or file number" /></label><p className="holiday-edit-note">You can adjust Hours 3 Amount here. The total and downloaded import CSV use your edited amounts.</p>
         <div className="table-scroll">
