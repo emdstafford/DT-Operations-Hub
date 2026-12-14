@@ -4,14 +4,17 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useUploadHandoff } from "@/components/UploadHandoff";
 import {
   createHolidayHoursImport,
+  getHolidayPayGroup,
   holidaySourceFingerprint,
   holidayHoursImportCsv,
   type HolidayHoursImportResult,
+  type HolidayPayGroup,
 } from "@/lib/holidayHoursImport";
 import { supabase } from "@/lib/supabase";
 
-type HolidayDraft = { name: string; date: string };
-type SortKey = "employeeName" | "fileNumber" | "payClass" | "totalHours" | "sourceRows" | "holidayHours";
+type HolidayDraft = { name: string; date: string; payGroups: HolidayPayGroup[] };
+type SortKey = "employeeName" | "fileNumber" | "payClass" | "payGroup" | "totalHours" | "sourceRows" | "holidayHours";
+const PAY_GROUPS: HolidayPayGroup[] = ["Pay Group 1", "Pay Group 2"];
 
 function number(value: number, digits = 2) {
   return value.toLocaleString("en-US", { minimumFractionDigits: digits, maximumFractionDigits: digits });
@@ -32,16 +35,21 @@ export default function HolidayHoursImport() {
   const [error, setError] = useState("");
   const [historyMessage, setHistoryMessage] = useState("");
   const [historyError, setHistoryError] = useState("");
-  const [holidays, setHolidays] = useState<HolidayDraft[]>([{ name: "", date: "" }]);
+  const [holidays, setHolidays] = useState<HolidayDraft[]>([{ name: "", date: "", payGroups: [...PAY_GROUPS] }]);
   const result = useMemo<HolidayHoursImportResult | null>(() => sourceCsv
     ? createHolidayHoursImport(sourceCsv, holidayCount)
     : null, [sourceCsv, holidayCount]);
-  const effectiveRows = useMemo(() => result?.rows.map((row) => {
+  const effectiveRows = useMemo(() => result?.rows.flatMap((row) => {
+    const payGroup = getHolidayPayGroup(row.payClass);
+    const assignedHolidays = holidays.filter((holiday) => holiday.payGroups.includes(payGroup)).length;
+    if (!assignedHolidays) return [];
+    const oneHolidayAmount = row.holidayHours / holidayCount;
     const key = `${row.companyCode}\\u0000${row.fileNumber}`;
     const editedValue = editedHolidayHours[key];
-    const editedAmount = editedValue === undefined || editedValue.trim() === "" ? row.holidayHours : Number(editedValue);
-    return { ...row, holidayHours: Number.isFinite(editedAmount) && editedAmount >= 0 ? editedAmount : row.holidayHours };
-  }) ?? [], [result, editedHolidayHours]);
+    const calculatedAmount = Number((oneHolidayAmount * assignedHolidays).toFixed(2));
+    const editedAmount = editedValue === undefined || editedValue.trim() === "" ? calculatedAmount : Number(editedValue);
+    return [{ ...row, payGroup, holidayHours: Number.isFinite(editedAmount) && editedAmount >= 0 ? editedAmount : calculatedAmount }];
+  }) ?? [], [result, holidayCount, holidays, editedHolidayHours]);
   const matchingRows = useMemo(() => {
     const query = employeeSearch.trim().toLocaleLowerCase();
     return query
@@ -98,8 +106,8 @@ export default function HolidayHoursImport() {
     setEditedHolidayHours({});
     setFileName(file.name);
     try {
-      if (holidays.some((holiday) => !holiday.name.trim() || !holiday.date)) {
-        throw new Error("Enter the holiday name and date before choosing the source CSV.");
+      if (holidays.some((holiday) => !holiday.name.trim() || !holiday.date || holiday.payGroups.length === 0)) {
+        throw new Error("Enter each holiday name and date, and select at least one pay group.");
       }
       if (!file.name.toLowerCase().endsWith(".csv")) {
         throw new Error("Select the source report saved as a CSV file.");
@@ -159,29 +167,37 @@ export default function HolidayHoursImport() {
           return;
         }
       }
-      const perHolidayHours = processed.totalHolidayHours / holidayCount;
-      const { error: saveError } = await supabase.from("holiday_import_history").insert(holidays.map((holiday, index) => ({
-        holiday_name: holiday.name.trim(),
-        holiday_date: holiday.date,
-        source_file: file.name,
-        source_fingerprint: sourceFingerprint,
-        source_rows: processed.sourceRowCount,
-        unique_employees: processed.rows.length,
-        combined_source_hours: processed.totalSourceHours,
-        capped_at_eight: processed.holidayAtEightEmployeeCounts[index],
-        total_holiday_hours: processed.holidayTotals[index] ?? perHolidayHours,
-        employee_details: processed.rows.map((row) => ({
-          companyCode: row.companyCode,
-          fileNumber: row.fileNumber,
-          employeeName: row.employeeName,
-          payClass: row.payClass,
-          totalHours: row.totalHours,
-          holidayHours: Number((row.holidayHours / holidayCount).toFixed(2)),
-          sourceRows: row.sourceRows,
-        })),
-        processed_by: userData.user.id,
-        processed_by_email: userData.user.email?.toLowerCase(),
-      })));
+      const oneHolidayRows = processed.rows.map((row) => ({
+        ...row,
+        payGroup: getHolidayPayGroup(row.payClass),
+        holidayHours: Number((row.holidayHours / holidayCount).toFixed(2)),
+      }));
+      const { error: saveError } = await supabase.from("holiday_import_history").insert(holidays.map((holiday) => {
+        const holidayRows = oneHolidayRows.filter((row) => holiday.payGroups.includes(row.payGroup));
+        return {
+          holiday_name: holiday.name.trim(),
+          holiday_date: holiday.date,
+          source_file: file.name,
+          source_fingerprint: sourceFingerprint,
+          source_rows: processed.sourceRowCount,
+          unique_employees: holidayRows.length,
+          combined_source_hours: processed.totalSourceHours,
+          capped_at_eight: holidayRows.filter((row) => row.holidayHours === 8).length,
+          total_holiday_hours: holidayRows.reduce((total, row) => total + row.holidayHours, 0),
+          employee_details: holidayRows.map((row) => ({
+            companyCode: row.companyCode,
+            fileNumber: row.fileNumber,
+            employeeName: row.employeeName,
+            payClass: row.payClass,
+            payGroup: row.payGroup,
+            totalHours: row.totalHours,
+            holidayHours: row.holidayHours,
+            sourceRows: row.sourceRows,
+          })),
+          processed_by: userData.user.id,
+          processed_by_email: userData.user.email?.toLowerCase(),
+        };
+      }));
       if (saveError) {
         if (previousRecords.length) {
           const { error: restoreError } = await supabase.from("holiday_import_history").update({
@@ -210,7 +226,7 @@ export default function HolidayHoursImport() {
 
   function changeHolidayCount(count: 1 | 2) {
     setHolidayCount(count);
-    setHolidays(Array.from({ length: count }, () => ({ name: "", date: "" })));
+    setHolidays(Array.from({ length: count }, () => ({ name: "", date: "", payGroups: [...PAY_GROUPS] })));
     setSourceCsv("");
     setFileName("");
     setEmployeeSearch("");
@@ -225,6 +241,16 @@ export default function HolidayHoursImport() {
     setHolidays((current) => current.map((holiday, holidayIndex) => holidayIndex === index
       ? { ...holiday, [field]: value }
       : holiday));
+  }
+
+  function toggleHolidayPayGroup(index: number, payGroup: HolidayPayGroup, checked: boolean) {
+    setHolidays((current) => current.map((holiday, holidayIndex) => {
+      if (holidayIndex !== index) return holiday;
+      const payGroups = checked
+        ? [...new Set([...holiday.payGroups, payGroup])]
+        : holiday.payGroups.filter((group) => group !== payGroup);
+      return { ...holiday, payGroups };
+    }));
   }
 
   function downloadImport() {
@@ -269,8 +295,12 @@ export default function HolidayHoursImport() {
         <div className="holiday-preupload-fields">{holidays.map((holiday, index) => <div key={index}>
           <label>{holidayCount === 1 ? "Holiday name" : `Holiday ${index + 1} name`}<input type="text" disabled={Boolean(sourceCsv)} value={holiday.name} placeholder={index === 0 ? "Christmas" : "New Year’s Day"} onChange={(event) => updateHoliday(index, "name", event.target.value)} /></label>
           <label>Date<input type="date" disabled={Boolean(sourceCsv)} value={holiday.date} onChange={(event) => updateHoliday(index, "date", event.target.value)} /></label>
+          <fieldset className="holiday-pay-group-selector" disabled={Boolean(sourceCsv)}>
+            <legend>Include for</legend>
+            {PAY_GROUPS.map((payGroup) => <label key={payGroup}><input type="checkbox" checked={holiday.payGroups.includes(payGroup)} onChange={(event) => toggleHolidayPayGroup(index, payGroup, event.target.checked)} />{payGroup}</label>)}
+          </fieldset>
         </div>)}</div>
-        <label className={`upload-button payroll-file-button ${holidays.some((holiday) => !holiday.name.trim() || !holiday.date) ? "disabled" : ""}`}>
+        <label className={`upload-button payroll-file-button ${holidays.some((holiday) => !holiday.name.trim() || !holiday.date || holiday.payGroups.length === 0) ? "disabled" : ""}`}>
           {fileName ? "Choose a different file" : "Choose source CSV"}
           <input ref={inputRef} type="file" accept=".csv,text/csv" disabled={holidays.some((holiday) => !holiday.name.trim() || !holiday.date)} onChange={(event) => {
             const file = event.target.files?.[0];
@@ -308,10 +338,10 @@ export default function HolidayHoursImport() {
     {result && <>
       <section className="payroll-summary-grid" aria-label="Import summary">
         <article><span>Source rows (all classes)</span><strong>{result.sourceRowCount.toLocaleString()}</strong></article>
-        <article><span>Employees in import</span><strong>{result.rows.length.toLocaleString()}</strong></article>
+        <article><span>Employees in import</span><strong>{effectiveRows.length.toLocaleString()}</strong></article>
         <article><span>Employees excluded from holiday pay</span><strong>{result.excludedEmployeeCount.toLocaleString()}</strong></article>
         <article><span>Source hours (all classes)</span><strong>{number(result.totalSourceHours)}</strong></article>
-        <article><span>Employees at {holidayCount === 2 ? "16.00" : "8.00"} hours</span><strong>{result.cappedEmployeeCount.toLocaleString()}</strong></article>
+        <article><span>Employees at holiday cap</span><strong>{effectiveRows.filter((row) => row.holidayHours === 8 * holidays.filter((holiday) => holiday.payGroups.includes(row.payGroup)).length).length.toLocaleString()}</strong></article>
         <article><span>Total holiday hours</span><strong>{number(effectiveRows.reduce((total, row) => total + row.holidayHours, 0))}</strong></article>
       </section>
 
@@ -330,21 +360,21 @@ export default function HolidayHoursImport() {
         <label className="holiday-employee-search">Find employee by name or file number<input type="search" value={employeeSearch} onChange={(event) => setEmployeeSearch(event.target.value)} placeholder="Name or file number" /></label><p className="holiday-edit-note">You can adjust Hours 3 Amount here. The total and downloaded import CSV use your edited amounts.</p>
         <div className="table-scroll">
           <table className="data-table payroll-preview-table">
-            <thead><tr><th>Co Code</th><th>Batch ID</th><th>{sortLabel("employeeName", "Employee Name")}</th><th>{sortLabel("fileNumber", "File #")}</th><th>{sortLabel("payClass", "Pay Class")}</th><th>Hours 3 Code</th><th>{sortLabel("totalHours", "Combined source hours")}</th><th>{sortLabel("sourceRows", "Source rows")}</th><th>{sortLabel("holidayHours", "Hours 3 Amount")}</th></tr></thead>
+            <thead><tr><th>Co Code</th><th>Batch ID</th><th>{sortLabel("employeeName", "Employee Name")}</th><th>{sortLabel("fileNumber", "File #")}</th><th>{sortLabel("payClass", "Pay Class")}</th><th>{sortLabel("payGroup", "Pay Group")}</th><th>Hours 3 Code</th><th>{sortLabel("totalHours", "Combined source hours")}</th><th>{sortLabel("sourceRows", "Source rows")}</th><th>{sortLabel("holidayHours", "Hours 3 Amount")}</th></tr></thead>
             <tbody>{previewRows.map((row) => <tr key={`${row.companyCode}-${row.fileNumber}`}>
-              <td>HNE</td><td>Holiday</td><td>{row.employeeName}</td><td>{row.fileNumber}</td><td>{row.payClass}</td><td>HOL</td><td>{number(row.totalHours)}</td><td>{row.sourceRows}</td><td><input className="holiday-hours-edit" type="number" min="0" max={8 * holidayCount} step="0.01" aria-label={`Hours 3 Amount for ${row.employeeName}`} value={editedHolidayHours[`${row.companyCode}\\u0000${row.fileNumber}`] ?? row.holidayHours.toFixed(2)} onChange={(event) => setEditedHolidayHours((current) => ({ ...current, [`${row.companyCode}\\u0000${row.fileNumber}`]: event.target.value }))} onBlur={(event) => { if (event.target.value.trim() === "") setEditedHolidayHours((current) => { const next = { ...current }; delete next[`${row.companyCode}\\u0000${row.fileNumber}`]; return next; }); }} /><span className="holiday-hours-print-value">{number(row.holidayHours)}</span></td>
-            </tr>)}{previewRows.length === 0 && <tr><td colSpan={9}>No employees match that name or file number.</td></tr>}</tbody>
+              <td>HNE</td><td>Holiday</td><td>{row.employeeName}</td><td>{row.fileNumber}</td><td>{row.payClass}</td><td>{row.payGroup}</td><td>HOL</td><td>{number(row.totalHours)}</td><td>{row.sourceRows}</td><td><input className="holiday-hours-edit" type="number" min="0" max={8 * holidayCount} step="0.01" aria-label={`Hours 3 Amount for ${row.employeeName}`} value={editedHolidayHours[`${row.companyCode}\\u0000${row.fileNumber}`] ?? row.holidayHours.toFixed(2)} onChange={(event) => setEditedHolidayHours((current) => ({ ...current, [`${row.companyCode}\\u0000${row.fileNumber}`]: event.target.value }))} onBlur={(event) => { if (event.target.value.trim() === "") setEditedHolidayHours((current) => { const next = { ...current }; delete next[`${row.companyCode}\\u0000${row.fileNumber}`]; return next; }); }} /><span className="holiday-hours-print-value">{number(row.holidayHours)}</span></td>
+            </tr>)}{previewRows.length === 0 && <tr><td colSpan={10}>No employees match that name or file number.</td></tr>}</tbody>
           </table>
         </div>
         <div className="holiday-print-all">
           <table className="data-table payroll-preview-table">
-            <thead><tr><th>Employee Name</th><th>File #</th><th>Pay Class</th><th>Combined source hours</th><th>Hours 3 Amount</th></tr></thead>
+            <thead><tr><th>Employee Name</th><th>File #</th><th>Pay Class</th><th>Pay Group</th><th>Combined source hours</th><th>Hours 3 Amount</th></tr></thead>
             <tbody>{sortedRows.map((row) => <tr key={`print-${row.companyCode}-${row.fileNumber}`}>
-              <td>{row.employeeName}</td><td>{row.fileNumber}</td><td>{row.payClass}</td><td>{number(row.totalHours)}</td><td><strong>{number(row.holidayHours)}</strong></td>
-            </tr>)}{sortedRows.length === 0 && <tr><td colSpan={5}>No employees match that name or file number.</td></tr>}</tbody>
+              <td>{row.employeeName}</td><td>{row.fileNumber}</td><td>{row.payClass}</td><td>{row.payGroup}</td><td>{number(row.totalHours)}</td><td><strong>{number(row.holidayHours)}</strong></td>
+            </tr>)}{sortedRows.length === 0 && <tr><td colSpan={6}>No employees match that name or file number.</td></tr>}</tbody>
           </table>
         </div>
-        {matchingRows.length > previewRows.length && <p className="payroll-preview-note">Showing {previewRows.length} of {matchingRows.length.toLocaleString()} matching employees. The downloaded CSV includes all {result.rows.length.toLocaleString()} employees.</p>}
+        {matchingRows.length > previewRows.length && <p className="payroll-preview-note">Showing {previewRows.length} of {matchingRows.length.toLocaleString()} matching employees. The downloaded CSV includes all {effectiveRows.length.toLocaleString()} applicable employees.</p>}
       </section>
     </>}
   </div>;
