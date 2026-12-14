@@ -324,13 +324,15 @@ export default function HolidayHoursImport() {
         <li><strong>Select one or two holidays, enter each holiday name and date, and choose Pay Group 1, Pay Group 2, or both for each holiday.</strong> Both groups are selected by default. The file chooser becomes available after each holiday has a name, date, and at least one selected pay group.</li>
         <li><strong>Upload the downloaded CSV above.</strong> The Hub adds every Hours row for the same employee, including PTO, applies the employee’s Pay Class rule, checks for duplicates, and automatically saves the summary and searchable employee calculations to Holiday Hours History.</li>
         <li><strong>Review the results.</strong> Check the employees in the import, excluded salary employees, source hours across all classes, employees capped at 8.00, and several individual employees.</li>
-        <li><strong>Download the import CSV.</strong> The file is named epihne23.csv and contains Co Code, Batch ID, File #, Hours 3 Code, and Hours 3 Amount.</li>
+        <li><strong>Download the import file named exactly epihne23.csv.</strong> Keep the filename unchanged. It contains Co Code, Batch ID, File #, Hours 3 Code, and Hours 3 Amount.</li>
         <li><strong>In ADP, go to Payroll Dashboard.</strong> Select Manage Payroll, then go to Worksheets.</li>
         <li><strong>Select Import File and choose the downloaded CSV.</strong> Review the ADP import preview and any warnings before completing the import.</li>
       </ol>
       <div className="calculation-note">
         <strong>Calculation used</strong>
-        <span>Mechanics FT, Offsite Mechanics FT, Office FT, Office Staff FT, BIRM Supervisor, Drivers Salary Clocking, Salary, Salary Manager, and Manager Salary receive 8.00 hours per holiday. Other included pay classes use PTO-inclusive timecard hours ÷ 2 ÷ 40 × 8, rounded to two decimals and capped at 8.00. Employees HNE001003, HNE003386, HNE003385, and HNE003387 are excluded regardless of pay class.</span>
+        <span><strong>Pay Group 1 — {holidays.filter((holiday) => holiday.payGroups.includes("Pay Group 1")).map((holiday) => holiday.name.trim()).filter(Boolean).join(" + ") || "No holidays assigned"}:</strong> BIRM Supervisor, Drivers Salary Clocking, Offsite Mechanics FT, and Manager Salary receive 8.00 hours per holiday.</span>
+        <span><strong>Pay Group 2 — {holidays.filter((holiday) => holiday.payGroups.includes("Pay Group 2")).map((holiday) => holiday.name.trim()).filter(Boolean).join(" + ") || "No holidays assigned"}:</strong> Office FT, Mechanics FT, and Salary Manager receive 8.00 hours per holiday.</span>
+        <span>Drivers FT, Drivers PT, and other applicable pay classes use PTO-inclusive timecard hours ÷ 2 ÷ 40 × 8, rounded to two decimals and capped at 8.00 hours per holiday.</span>
       </div>
       <p className="privacy-note"><strong>Private processing:</strong> The source file and generated import CSV remain in this browser. Holiday totals and included employee calculation details are saved in payroll-restricted history.</p>
     </details>
@@ -342,7 +344,6 @@ export default function HolidayHoursImport() {
       <section className="payroll-summary-grid" aria-label="Import summary">
         <article><span>Source rows (all classes)</span><strong>{result.sourceRowCount.toLocaleString()}</strong></article>
         <article><span>Employees in import</span><strong>{effectiveRows.length.toLocaleString()}</strong></article>
-        <article><span>Employees excluded from holiday pay</span><strong>{result.excludedEmployeeCount.toLocaleString()}</strong></article>
         <article><span>Source hours (all classes)</span><strong>{number(result.totalSourceHours)}</strong></article>
         <article><span>Employees at holiday cap</span><strong>{effectiveRows.filter((row) => row.holidayHours === 8 * holidays.filter((holiday) => holiday.payGroups.includes(row.payGroup)).length).length.toLocaleString()}</strong></article>
         <article><span>Total holiday hours</span><strong>{number(effectiveRows.reduce((total, row) => total + row.holidayHours, 0))}</strong></article>
@@ -358,7 +359,7 @@ export default function HolidayHoursImport() {
         </div>
         <div className="panel-heading payroll-result-heading">
           <div><p className="eyebrow">Step 2</p><h2>Review calculated hours</h2><span>{fileName} · {holidayCount} {holidayCount === 1 ? "holiday" : "holidays"}</span><span>Employee names appear in this review. The ADP import CSV keeps its required columns.</span></div>
-          <div className="payroll-result-actions"><button type="button" className="secondary-button" onClick={printReview}>Print review</button><button type="button" className="secondary-button" onClick={reset}>Start over</button><button type="button" className="upload-button" onClick={downloadImport}>Download import CSV</button></div>
+          <div className="payroll-result-actions"><button type="button" className="secondary-button" onClick={printReview}>Print review</button><button type="button" className="secondary-button" onClick={reset}>Start over</button><button type="button" className="upload-button" onClick={downloadImport}>Download epihne23.csv</button></div>
         </div>
         <label className="holiday-employee-search">Find employee by name or file number<input type="search" value={employeeSearch} onChange={(event) => setEmployeeSearch(event.target.value)} placeholder="Name or file number" /></label><p className="holiday-edit-note">You can adjust Hours 3 Amount here. The total and downloaded import CSV use your edited amounts.</p>
         <div className="table-scroll">
