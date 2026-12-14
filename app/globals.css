@@ -639,7 +639,7 @@ button, input { font: inherit; }
   @page timecard {
     size: letter portrait;
     margin: .5in;
-    @bottom-right {
+    @top-right {
       content: "Page " counter(page);
       font: 8pt Arial, sans-serif;
     }
@@ -647,7 +647,7 @@ button, input { font: inherit; }
   .timecard-page .timecard-packet{display:block}
   .timecard-page{width:100%;margin:0;padding:0}
   .timecard-page .timecard-stack{display:block}
-  .timecard-page .timecard-contract{page:timecard;border:0;border-radius:0;padding:0;background:#fff;box-shadow:none;break-before:page}
+  .timecard-page .timecard-contract{page:timecard;counter-reset:page 0;border:0;border-radius:0;padding:0;background:#fff;box-shadow:none;break-before:page}
   .timecard-page .timecard-contract:first-of-type{break-before:auto}
   .timecard-page .timecard-person h3{break-after:avoid}
   .timecard-page .timecard-contract>header{padding-bottom:6px}.timecard-page .timecard-contract>header h2{font-size:13pt;margin:2px 0}.timecard-page .timecard-supervisor-heading{gap:1px}.timecard-page .timecard-supervisor-heading strong{font-size:10pt}.timecard-page .timecard-person{margin-top:10px}.timecard-page .timecard-person h3{font-size:8pt;margin:6px 0 3px;padding:3px 6px;gap:18px;print-color-adjust:exact;-webkit-print-color-adjust:exact}.timecard-page .timecard-contract-totals{margin-top:6px}.timecard-page .timecard-contract-totals>div{padding:4px 7px}.timecard-page .timecard-contract-totals .timecard-contract-hours{font-size:8pt;gap:18px}.timecard-page .timecard-compare-inline{font-size:inherit;gap:16px}.timecard-page .timecard-contract footer{margin-top:9px;padding-top:5px}
