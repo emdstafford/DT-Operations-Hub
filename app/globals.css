@@ -639,7 +639,7 @@ button, input { font: inherit; }
   @page timecard {
     size: letter portrait;
     margin: .5in;
-    @top-right {
+    @top-left {
       content: "Page " counter(page);
       font: 8pt Arial, sans-serif;
     }
