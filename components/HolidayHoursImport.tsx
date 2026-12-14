@@ -338,10 +338,10 @@ export default function HolidayHoursImport() {
         </div>
         <div className="holiday-print-all">
           <table className="data-table payroll-preview-table">
-            <thead><tr><th>Co Code</th><th>Batch ID</th><th>Employee Name</th><th>File #</th><th>Pay Class</th><th>Hours 3 Code</th><th>Combined source hours</th><th>Source rows</th><th>Hours 3 Amount</th></tr></thead>
+            <thead><tr><th>Employee Name</th><th>File #</th><th>Pay Class</th><th>Combined source hours</th><th>Hours 3 Amount</th></tr></thead>
             <tbody>{sortedRows.map((row) => <tr key={`print-${row.companyCode}-${row.fileNumber}`}>
-              <td>HNE</td><td>Holiday</td><td>{row.employeeName}</td><td>{row.fileNumber}</td><td>{row.payClass}</td><td>HOL</td><td>{number(row.totalHours)}</td><td>{row.sourceRows}</td><td><strong>{number(row.holidayHours)}</strong></td>
-            </tr>)}{sortedRows.length === 0 && <tr><td colSpan={9}>No employees match that name or file number.</td></tr>}</tbody>
+              <td>{row.employeeName}</td><td>{row.fileNumber}</td><td>{row.payClass}</td><td>{number(row.totalHours)}</td><td><strong>{number(row.holidayHours)}</strong></td>
+            </tr>)}{sortedRows.length === 0 && <tr><td colSpan={5}>No employees match that name or file number.</td></tr>}</tbody>
           </table>
         </div>
         {matchingRows.length > previewRows.length && <p className="payroll-preview-note">Showing {previewRows.length} of {matchingRows.length.toLocaleString()} matching employees. The downloaded CSV includes all {result.rows.length.toLocaleString()} employees.</p>}
