@@ -991,7 +991,7 @@ button, input { font: inherit; }
  #holiday-review-print .holiday-print-title p{margin:0;color:#153657;font-size:9pt;font-weight:800;text-transform:uppercase;letter-spacing:.08em}
  #holiday-review-print .holiday-print-title h1{margin:4px 0;color:#153657;font-size:24pt}
  #holiday-review-print .holiday-print-title span{display:block;color:#46586a;font-size:8.5pt}
- #holiday-review-print .payroll-result-heading,#holiday-review-print .holiday-employee-search,#holiday-review-print .holiday-preview-table,#holiday-review-print .holiday-edit-note{display:none!important}
+ #holiday-review-print .payroll-result-heading,#holiday-review-print .holiday-employee-search,#holiday-review-print .payroll-preview-table,#holiday-review-print .holiday-edit-note{display:none!important}
  #holiday-review-print .holiday-hours-edit{display:none!important}
  #holiday-review-print .holiday-hours-print-value{display:inline!important;font-weight:700}
  #holiday-review-print .holiday-print-all{display:block!important}
