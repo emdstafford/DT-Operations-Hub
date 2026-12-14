@@ -11,6 +11,7 @@ import {
 import { supabase } from "@/lib/supabase";
 
 type HolidayDraft = { name: string; date: string };
+type SortKey = "employeeName" | "fileNumber" | "payClass" | "totalHours" | "sourceRows" | "holidayHours";
 
 function number(value: number, digits = 2) {
   return value.toLocaleString("en-US", { minimumFractionDigits: digits, maximumFractionDigits: digits });
@@ -24,6 +25,8 @@ export default function HolidayHoursImport() {
   const [holidayCount, setHolidayCount] = useState<1 | 2>(1);
   const [fileName, setFileName] = useState("");
   const [employeeSearch, setEmployeeSearch] = useState("");
+  const [sortKey, setSortKey] = useState<SortKey>("employeeName");
+  const [sortDirection, setSortDirection] = useState<"asc" | "desc">("asc");
   const [error, setError] = useState("");
   const [historyMessage, setHistoryMessage] = useState("");
   const [historyError, setHistoryError] = useState("");
@@ -38,7 +41,33 @@ export default function HolidayHoursImport() {
       ? result.rows.filter((row) => row.employeeName.toLocaleLowerCase().includes(query) || row.fileNumber.toLocaleLowerCase().includes(query))
       : result.rows;
   }, [result, employeeSearch]);
-  const previewRows = useMemo(() => matchingRows.slice(0, 50), [matchingRows]);
+  const sortedRows = useMemo(() => [...matchingRows].sort((a, b) => {
+    const left = a[sortKey];
+    const right = b[sortKey];
+    const comparison = typeof left === "number" && typeof right === "number"
+      ? left - right
+      : String(left ?? "").localeCompare(String(right ?? ""), undefined, { numeric: true, sensitivity: "base" });
+    return sortDirection === "asc" ? comparison : -comparison;
+  }), [matchingRows, sortKey, sortDirection]);
+  const previewRows = useMemo(() => sortedRows.slice(0, 50), [sortedRows]);
+
+  function toggleSort(key: SortKey) {
+    if (sortKey === key) setSortDirection((current) => current === "asc" ? "desc" : "asc");
+    else {
+      setSortKey(key);
+      setSortDirection("asc");
+    }
+  }
+
+  function sortLabel(key: SortKey, label: string) {
+    return <button type="button" className="holiday-sort-button" onClick={() => toggleSort(key)}>
+      {label}{sortKey === key ? (sortDirection === "asc" ? " ↑" : " ↓") : ""}
+    </button>;
+  }
+
+  function printReview() {
+    window.print();
+  }
   useEffect(() => {
     const file = handoff.take("holiday");
     if (file) setPendingFile(file);
@@ -270,18 +299,33 @@ export default function HolidayHoursImport() {
         <article><span>Total holiday hours</span><strong>{number(result.totalHolidayHours)}</strong></article>
       </section>
 
-      <section className="panel payroll-results">
+      <section id="holiday-review-print" className="panel payroll-results">
+        <div className="holiday-print-title">
+          <p>Holiday hours review</p>
+          <h1>{holidays.map((holiday) => holiday.name.trim()).filter(Boolean).join(" + ")}</h1>
+          <span>{holidays.map((holiday) => holiday.date).filter(Boolean).join(" · ")}</span>
+          <span>{fileName} · {holidayCount} {holidayCount === 1 ? "holiday" : "holidays"} · {matchingRows.length.toLocaleString()} employees</span>
+          {employeeSearch.trim() && <span>Filtered to: {employeeSearch.trim()}</span>}
+        </div>
         <div className="panel-heading payroll-result-heading">
           <div><p className="eyebrow">Step 2</p><h2>Review calculated hours</h2><span>{fileName} · {holidayCount} {holidayCount === 1 ? "holiday" : "holidays"}</span><span>Employee names appear in this review. The ADP import CSV keeps its required columns.</span></div>
-          <div className="payroll-result-actions"><button type="button" className="secondary-button" onClick={reset}>Start over</button><button type="button" className="upload-button" onClick={downloadImport}>Download import CSV</button></div>
+          <div className="payroll-result-actions"><button type="button" className="secondary-button" onClick={printReview}>Print review</button><button type="button" className="secondary-button" onClick={reset}>Start over</button><button type="button" className="upload-button" onClick={downloadImport}>Download import CSV</button></div>
         </div>
         <label className="holiday-employee-search">Find employee by name or file number<input type="search" value={employeeSearch} onChange={(event) => setEmployeeSearch(event.target.value)} placeholder="Name or file number" /></label>
         <div className="table-scroll">
           <table className="data-table payroll-preview-table">
-            <thead><tr><th>Co Code</th><th>Batch ID</th><th>Employee Name</th><th>File #</th><th>Pay Class</th><th>Hours 3 Code</th><th>Combined source hours</th><th>Source rows</th><th>Hours 3 Amount</th></tr></thead>
+            <thead><tr><th>Co Code</th><th>Batch ID</th><th>{sortLabel("employeeName", "Employee Name")}</th><th>{sortLabel("fileNumber", "File #")}</th><th>{sortLabel("payClass", "Pay Class")}</th><th>Hours 3 Code</th><th>{sortLabel("totalHours", "Combined source hours")}</th><th>{sortLabel("sourceRows", "Source rows")}</th><th>{sortLabel("holidayHours", "Hours 3 Amount")}</th></tr></thead>
             <tbody>{previewRows.map((row) => <tr key={`${row.companyCode}-${row.fileNumber}`}>
               <td>HNE</td><td>Holiday</td><td>{row.employeeName}</td><td>{row.fileNumber}</td><td>{row.payClass}</td><td>HOL</td><td>{number(row.totalHours)}</td><td>{row.sourceRows}</td><td><strong>{number(row.holidayHours)}</strong></td>
             </tr>)}{previewRows.length === 0 && <tr><td colSpan={9}>No employees match that name or file number.</td></tr>}</tbody>
+          </table>
+        </div>
+        <div className="holiday-print-all">
+          <table className="data-table payroll-preview-table">
+            <thead><tr><th>Co Code</th><th>Batch ID</th><th>Employee Name</th><th>File #</th><th>Pay Class</th><th>Hours 3 Code</th><th>Combined source hours</th><th>Source rows</th><th>Hours 3 Amount</th></tr></thead>
+            <tbody>{sortedRows.map((row) => <tr key={`print-${row.companyCode}-${row.fileNumber}`}>
+              <td>HNE</td><td>Holiday</td><td>{row.employeeName}</td><td>{row.fileNumber}</td><td>{row.payClass}</td><td>HOL</td><td>{number(row.totalHours)}</td><td>{row.sourceRows}</td><td><strong>{number(row.holidayHours)}</strong></td>
+            </tr>)}{sortedRows.length === 0 && <tr><td colSpan={9}>No employees match that name or file number.</td></tr>}</tbody>
           </table>
         </div>
         {matchingRows.length > previewRows.length && <p className="payroll-preview-note">Showing {previewRows.length} of {matchingRows.length.toLocaleString()} matching employees. The downloaded CSV includes all {result.rows.length.toLocaleString()} employees.</p>}
