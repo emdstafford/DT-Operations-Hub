@@ -28,6 +28,7 @@ export default function HolidayHoursImport() {
   const [sortKey, setSortKey] = useState<SortKey>("employeeName");
   const [sortDirection, setSortDirection] = useState<"asc" | "desc">("asc");
   const [editedHolidayHours, setEditedHolidayHours] = useState<Record<string, string>>({});
+  const [sortHolidayHours, setSortHolidayHours] = useState<Record<string, number>>({});
   const [error, setError] = useState("");
   const [historyMessage, setHistoryMessage] = useState("");
   const [historyError, setHistoryError] = useState("");
@@ -50,14 +51,20 @@ export default function HolidayHoursImport() {
   const sortedRows = useMemo(() => [...matchingRows].sort((a, b) => {
     const left = a[sortKey];
     const right = b[sortKey];
-    const comparison = typeof left === "number" && typeof right === "number"
-      ? left - right
-      : String(left ?? "").localeCompare(String(right ?? ""), undefined, { numeric: true, sensitivity: "base" });
+    const comparison = sortKey === "holidayHours"
+      ? (sortHolidayHours[`${a.companyCode}-${a.fileNumber}`] ?? a.holidayHours) - (sortHolidayHours[`${b.companyCode}-${b.fileNumber}`] ?? b.holidayHours)
+      : typeof left === "number" && typeof right === "number"
+        ? left - right
+        : String(left ?? "").localeCompare(String(right ?? ""), undefined, { numeric: true, sensitivity: "base" });
     return sortDirection === "asc" ? comparison : -comparison;
-  }), [matchingRows, sortKey, sortDirection]);
+  }), [matchingRows, sortKey, sortDirection, sortHolidayHours]);
   const previewRows = useMemo(() => sortedRows.slice(0, 50), [sortedRows]);
 
   function toggleSort(key: SortKey) {
+    setSortHolidayHours(Object.fromEntries(effectiveRows.map((row) => [
+      `${row.companyCode}-${row.fileNumber}`,
+      row.holidayHours,
+    ])));
     if (sortKey === key) setSortDirection((current) => current === "asc" ? "desc" : "asc");
     else {
       setSortKey(key);
