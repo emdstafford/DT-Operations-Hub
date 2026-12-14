@@ -297,7 +297,7 @@ export default function HolidayHoursImport() {
       </ol>
       <div className="calculation-note">
         <strong>Calculation used</strong>
-        <span>Mechanics FT, Office FT, and Office Staff FT receive 8.00 hours per holiday. Drivers salary clocking and other included pay classes use PTO-inclusive timecard hours ÷ 2 ÷ 40 × 8, rounded to two decimals and capped at 8.00. Salary and Salary Manager are excluded from the import.</span>
+        <span>Mechanics FT, Offsite Mechanics FT, Office FT, Office Staff FT, BIRM Supervisor, Drivers Salary Clocking, Salary, Salary Manager, and Manager Salary receive 8.00 hours per holiday. Other included pay classes use PTO-inclusive timecard hours ÷ 2 ÷ 40 × 8, rounded to two decimals and capped at 8.00. Employees HNE001003, HNE003386, HNE003385, and HNE003387 are excluded regardless of pay class.</span>
       </div>
       <p className="privacy-note"><strong>Private processing:</strong> The source file and generated import CSV remain in this browser. Holiday totals and included employee calculation details are saved in payroll-restricted history.</p>
     </details>
@@ -309,7 +309,7 @@ export default function HolidayHoursImport() {
       <section className="payroll-summary-grid" aria-label="Import summary">
         <article><span>Source rows (all classes)</span><strong>{result.sourceRowCount.toLocaleString()}</strong></article>
         <article><span>Employees in import</span><strong>{result.rows.length.toLocaleString()}</strong></article>
-        <article><span>Salary employees excluded</span><strong>{result.excludedEmployeeCount.toLocaleString()}</strong></article>
+        <article><span>Employees excluded from holiday pay</span><strong>{result.excludedEmployeeCount.toLocaleString()}</strong></article>
         <article><span>Source hours (all classes)</span><strong>{number(result.totalSourceHours)}</strong></article>
         <article><span>Employees at {holidayCount === 2 ? "16.00" : "8.00"} hours</span><strong>{result.cappedEmployeeCount.toLocaleString()}</strong></article>
         <article><span>Total holiday hours</span><strong>{number(effectiveRows.reduce((total, row) => total + row.holidayHours, 0))}</strong></article>
