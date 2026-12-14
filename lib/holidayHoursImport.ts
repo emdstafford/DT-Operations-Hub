@@ -51,6 +51,15 @@ function hasFixedEightHourHoliday(payClass: string) {
   ].includes(normalized);
 }
 
+export type HolidayPayGroup = "Pay Group 1" | "Pay Group 2";
+
+export function getHolidayPayGroup(payClass: string): HolidayPayGroup {
+  const normalized = normalizePayClass(payClass);
+  return ["officeft", "mechanicft", "mechanicsft", "salarymanager", "salary"].includes(normalized)
+    ? "Pay Group 2"
+    : "Pay Group 1";
+}
+
 function normalizeHeader(value: string) {
   return value.trim().toLowerCase().replace(/[^a-z0-9]/g, "");
 }
