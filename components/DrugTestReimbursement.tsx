@@ -317,7 +317,7 @@ export default function DrugTestReimbursement() {
     const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
     const link = document.createElement("a");
     link.href = url;
-    link.download = "epihne23.csv";
+    link.download = "epihne24.csv";
     document.body.appendChild(link);
     link.click();
     link.remove();
