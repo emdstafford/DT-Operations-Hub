@@ -459,7 +459,7 @@ export default function DrugTestReimbursement() {
       <div className="panel-heading payroll-result-heading"><div><p className="eyebrow">Saved records</p><h2>Drug Test Reimbursement History</h2><span>Saved reimbursement snapshots for payroll users.</span></div><button className="secondary-button" type="button" disabled={historyLoading} onClick={() => void refreshHistory()}>{historyLoading ? "Refreshing…" : "Refresh history"}</button></div>
       {historyError && <p className="drug-test-history-error" role="alert">{historyError}</p>}
       {history.length ? <div className="drug-test-history-list">{history.map((record) => <details className="drug-test-history-record" key={record.id}>
-        <summary><span><strong>{dayLabel(record.period_start)}–{dayLabel(record.period_end)}</strong><small>Saved {new Date(record.saved_at).toLocaleString()} · {record.employee_count} employee{record.employee_count === 1 ? "" : "s"} · {Number(record.total_hours).toFixed(2)} hours · Pay Code {record.pay_code}</small></span><button type="button" className="secondary-button" onClick={(event) => { event.preventDefault(); event.stopPropagation(); setPrintRecordId(record.id); }}>Print</button></summary>
+        <summary><span><strong>{dayLabel(record.period_start)}–{dayLabel(record.period_end)}</strong><small>Saved {new Date(record.saved_at).toLocaleString()} · {record.employee_count} employee{record.employee_count === 1 ? "" : "s"} · {Number(record.total_hours).toFixed(2)} hours</small></span><button type="button" className="secondary-button" onClick={(event) => { event.preventDefault(); event.stopPropagation(); setPrintRecordId(record.id); }}>Print</button></summary>
         <div className="table-scroll"><table className="data-table payroll-preview-table"><thead><tr><th>Employee</th><th>Payroll #</th><th>Company code</th><th>Hours</th></tr></thead><tbody>
           {record.employee_details.map((employee, index) => <tr key={`${record.id}-${employee.companyCode}-${employee.fileNumber}-${index}`}><td>{employee.employeeName}</td><td>{employee.fileNumber}</td><td>{employee.companyCode}</td><td>{Number(employee.hours).toFixed(2)}</td></tr>)}
         </tbody></table></div>
@@ -470,7 +470,7 @@ export default function DrugTestReimbursement() {
       <h1>Drug Test Reimbursement</h1>
       <p className="drug-test-print-meta">Pay Period: {dayLabel(printRecord.period_start)}–{dayLabel(printRecord.period_end)}</p>
       <p className="drug-test-print-meta">Saved {new Date(printRecord.saved_at).toLocaleString()}</p>
-      <p className="drug-test-print-meta">Pay Code: {printRecord.pay_code} · {printRecord.employee_count} employee{printRecord.employee_count === 1 ? "" : "s"} · {Number(printRecord.total_hours).toFixed(2)} total hours</p>
+      <p className="drug-test-print-meta">{printRecord.employee_count} employee{printRecord.employee_count === 1 ? "" : "s"} · {Number(printRecord.total_hours).toFixed(2)} total hours</p>
       <table><thead><tr><th>Employee</th><th>Payroll #</th><th>Company code</th><th>Hours</th></tr></thead><tbody>
         {printRecord.employee_details.map((employee, index) => <tr key={`${employee.companyCode}-${employee.fileNumber}-${index}`}><td>{employee.employeeName}</td><td>{employee.fileNumber}</td><td>{employee.companyCode}</td><td>{Number(employee.hours).toFixed(2)}</td></tr>)}
       </tbody></table>
