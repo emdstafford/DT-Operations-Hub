@@ -8,6 +8,12 @@ export type HolidayHoursImportRow = {
   sourceRows: number;
 };
 
+export type PayrollEmployeeRosterRow = {
+  companyCode: string;
+  fileNumber: string;
+  employeeName: string;
+};
+
 export type HolidayHoursImportResult = {
   rows: HolidayHoursImportRow[];
   sourceRowCount: number;
@@ -112,6 +118,42 @@ function parseHoursHundredths(value: string) {
 
 function csvValue(value: string) {
   return /[",\r\n]/.test(value) ? `"${value.replaceAll('"', '""')}"` : value;
+}
+
+export function parsePayrollEmployeeRoster(sourceCsv: string): PayrollEmployeeRosterRow[] {
+  const data = parseCsv(sourceCsv.replace(/^\uFEFF/, ""));
+  if (!data.length) throw new Error("The selected CSV is empty.");
+
+  const headers = data[0].map(normalizeHeader);
+  const headerIndex = new Map(headers.map((header, index) => [header, index]));
+  const companyIndex = headerIndex.get("companycode") ?? headerIndex.get("cocode");
+  const fileIndex = headerIndex.get("filenumber") ?? headerIndex.get("fileno") ?? headerIndex.get("filenum") ?? headerIndex.get("file") ?? headerIndex.get("employeenumber") ?? headerIndex.get("employeeid");
+  const employeeNameIndex = ["employeename", "employeefullname", "employeedisplayname", "fullname", "name"]
+    .map((header) => headerIndex.get(header)).find((index) => index !== undefined);
+  const firstNameIndex = headerIndex.get("employeefirstname") ?? headerIndex.get("firstname");
+  const lastNameIndex = headerIndex.get("employeelastname") ?? headerIndex.get("lastname");
+  if (companyIndex === undefined || fileIndex === undefined || (employeeNameIndex === undefined && (firstNameIndex === undefined || lastNameIndex === undefined))) {
+    throw new Error("Use a CSV with Company Code, File Number, and Employee Name columns (or separate First Name and Last Name columns). The Holiday Hours employee-hours CSV also works.");
+  }
+
+  const employees = new Map<string, PayrollEmployeeRosterRow>();
+  data.slice(1).forEach((row) => {
+    if (!row.some((value) => value.trim())) return;
+    const companyCode = row[companyIndex]?.trim() ?? "";
+    const fileNumber = row[fileIndex]?.trim() ?? "";
+    const employeeName = employeeNameIndex !== undefined
+      ? row[employeeNameIndex]?.trim() ?? ""
+      : `${row[firstNameIndex!]?.trim() ?? ""} ${row[lastNameIndex!]?.trim() ?? ""}`.trim();
+    // ADP reports can contain subtotal and blank rows without employee numbers.
+    if (!companyCode || !fileNumber || !employeeName) return;
+    const key = `${companyCode}\u0000${fileNumber}`;
+    if (!employees.has(key)) employees.set(key, { companyCode, fileNumber, employeeName });
+  });
+
+  const result = [...employees.values()].sort((a, b) => a.employeeName.localeCompare(b.employeeName, undefined, { sensitivity: "base" })
+    || a.fileNumber.localeCompare(b.fileNumber, undefined, { numeric: true }));
+  if (!result.length) throw new Error("No employees with a name and file number were found in that CSV.");
+  return result;
 }
 
 export async function holidaySourceFingerprint(contents: string) {
