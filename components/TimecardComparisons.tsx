@@ -47,6 +47,27 @@ export default function TimecardComparisons({ entries, dailyEntries, detailRows,
           if (duplicateHash) { const { error: detailError } = await supabase.from("timecard_summary_history").update({ detail_rows: detailRows, payroll_name: normalizedName }).eq("id", duplicateHash.id); if (detailError) throw detailError; if (duplicateHash.archived_at) { const { error: restoreError } = await supabase.from("timecard_summary_history").update({archived_at:null,archived_by:null}).eq("id",duplicateHash.id); if (restoreError) throw restoreError; } message = `Totals and detailed timecards are saved as ${normalizedName}, ready to reopen anytime.`; }
           else { const { error: insertError } = await supabase.from("timecard_summary_history").insert(payload); if (insertError && insertError.code !== "23505") throw insertError; }
         }
+        const directoryEmployees = [...new Map(detailRows
+          .map((row) => ({ companyCode: row.companyCode?.trim() || "HNE", fileNumber: row.fileNumber?.trim() || "", employeeName: `${row.first.trim()} ${row.last.trim()}`.trim() }))
+          .filter((row) => row.fileNumber && row.employeeName)
+          .map((row) => [`${row.companyCode}\u0000${row.fileNumber}`, row] as const)).values()];
+        if (directoryEmployees.length) {
+          const directoryUpdatedAt = new Date().toISOString();
+          const { error: directoryError } = await supabase.from("payroll_employee_directory").upsert(directoryEmployees.map((row) => ({
+            company_code: row.companyCode,
+            file_number: row.fileNumber,
+            employee_name: row.employeeName,
+            last_seen_at: directoryUpdatedAt,
+            source: "timecard_upload",
+            source_file: sourceName,
+            updated_at: directoryUpdatedAt,
+          })), { onConflict: "company_code,file_number" });
+          message += directoryError
+            ? " The timecards saved, but the shared employee directory could not be updated."
+            : ` The shared employee directory was updated with ${directoryEmployees.length} employee${directoryEmployees.length === 1 ? "" : "s"}.`;
+        } else if (detailRows.length) {
+          message += " Map the ADP File Number column on a timecard upload to add employees to the shared directory.";
+        }
         const { data, error: historyError } = await supabase.from("timecard_summary_history").select("id,payroll_name,pay_date,period_start,period_end,source_file,saved_at,summary").is("archived_at",null).lt("period_end",start).order("period_end",{ascending:false}).order("saved_at",{ascending:false}).limit(1).maybeSingle(); if (historyError) throw historyError;
         if (!active) return; setPrevious((data as SavedReport|null)??null); setStatus(message);
       } catch (cause) { if (active) { const msg = cause instanceof Error ? cause.message : "Could not save timecard totals."; setError(msg.includes("timecard_summary_history") || msg.includes("permission denied") ? "Timecard comparison storage needs the latest setup. Run supabase/timecard_summary_history.sql in Supabase once. Printing still works." : msg); setStatus(""); } }

@@ -7,17 +7,15 @@ import { supabase } from "@/lib/supabase";
 type SelectedEmployee = PayrollEmployeeRosterRow & { hours: string };
 
 const employeeKey = (employee: PayrollEmployeeRosterRow) => `${employee.companyCode}\u0000${employee.fileNumber}`;
-type SavedTimecardDetail = { first?: string; last?: string; fileNumber?: string; companyCode?: string };
 
 export default function DrugTestReimbursement() {
   const fileInput = useRef<HTMLInputElement>(null);
-  const manualRosterLoaded = useRef(false);
   const [roster, setRoster] = useState<PayrollEmployeeRosterRow[]>([]);
   const [rosterName, setRosterName] = useState("");
   const [selected, setSelected] = useState<Record<string, SelectedEmployee>>({});
   const [search, setSearch] = useState("");
   const [error, setError] = useState("");
-  const [directoryMessage, setDirectoryMessage] = useState("Checking the latest saved timecards for employee names and file numbers…");
+  const [directoryMessage, setDirectoryMessage] = useState("Loading the saved payroll employee directory…");
   const [directoryLoading, setDirectoryLoading] = useState(false);
   const [batchId, setBatchId] = useState("Drug Test");
   const [hoursCode, setHoursCode] = useState("DRG");
@@ -30,39 +28,24 @@ export default function DrugTestReimbursement() {
   const totalHours = selectedRows.reduce((total, employee) => total + (Number(employee.hours) || 0), 0);
   const validAmounts = selectedRows.every((employee) => employee.hours.trim() !== "" && Number.isFinite(Number(employee.hours)) && Number(employee.hours) >= 0);
 
-  const refreshFromTimecards = useCallback(async () => {
+  const refreshDirectory = useCallback(async () => {
     setDirectoryLoading(true);
     setDirectoryMessage("");
-    const { data, error: historyError } = await supabase.from("timecard_summary_history").select("detail_rows,source_file,payroll_name").is("archived_at", null).order("saved_at", { ascending: false }).limit(1).maybeSingle();
+    const { data, error: directoryError } = await supabase.from("payroll_employee_directory").select("company_code,file_number,employee_name").order("employee_name", { ascending: true }).limit(5000);
     setDirectoryLoading(false);
-    if (manualRosterLoaded.current) return;
-    if (historyError) {
-      setDirectoryMessage("Saved timecards could not be read. You can load an employee roster CSV below.");
+    if (directoryError) {
+      setDirectoryMessage("The shared employee directory could not be loaded. You can still choose an employee roster CSV and retry saving it.");
       return;
     }
-    const details = Array.isArray(data?.detail_rows) ? data.detail_rows as SavedTimecardDetail[] : [];
-    const employees = new Map<string, PayrollEmployeeRosterRow>();
-    for (const detail of details) {
-      const fileNumber = detail.fileNumber?.trim() ?? "";
-      const employeeName = `${detail.first?.trim() ?? ""} ${detail.last?.trim() ?? ""}`.trim();
-      const companyCode = detail.companyCode?.trim() || "HNE";
-      if (!fileNumber || !employeeName) continue;
-      const employee = { companyCode, fileNumber, employeeName };
-      if (!employees.has(employeeKey(employee))) employees.set(employeeKey(employee), employee);
-    }
-    const rosterFromTimecards = [...employees.values()].sort((a, b) => a.employeeName.localeCompare(b.employeeName, undefined, { sensitivity: "base" }));
-    if (rosterFromTimecards.length) {
-      setRoster(rosterFromTimecards);
-      setRosterName(`Latest saved timecards · ${data?.payroll_name || data?.source_file || ""}`);
-      setDirectoryMessage(`${rosterFromTimecards.length.toLocaleString()} employees loaded from the latest saved timecards. Upload and save a newer timecard report, then refresh this list to update it.`);
-    } else if (!manualRosterLoaded.current) {
-      setRoster([]);
-      setRosterName("");
-      setDirectoryMessage("The latest saved timecards do not have a mapped ADP File Number yet. Map that column when uploading timecards, or load an employee roster CSV below.");
-    }
+    const employees = (data ?? []).map((row) => ({ companyCode: row.company_code, fileNumber: row.file_number, employeeName: row.employee_name }));
+    setRoster(employees);
+    setRosterName(employees.length ? "Saved employee directory" : "");
+    setDirectoryMessage(employees.length
+      ? `${employees.length.toLocaleString()} employees are saved and searchable. Roster uploads and timecards with File Number mapped will add or update these records.`
+      : "No employees are saved yet. Upload an employee roster CSV or save timecards with ADP File Number mapped.");
   }, []);
 
-  useEffect(() => { void refreshFromTimecards(); }, [refreshFromTimecards]);
+  useEffect(() => { void refreshDirectory(); }, [refreshDirectory]);
 
   async function loadRoster(file?: File) {
     if (!file) return;
@@ -70,11 +53,22 @@ export default function DrugTestReimbursement() {
     try {
       if (!file.name.toLocaleLowerCase().endsWith(".csv")) throw new Error("Choose an employee roster saved as a CSV file.");
       const employees = parsePayrollEmployeeRoster(await file.text());
-      manualRosterLoaded.current = true;
-      setRoster(employees);
-      setRosterName(file.name);
+      const savedAt = new Date().toISOString();
+      const { error: saveError } = await supabase.from("payroll_employee_directory").upsert(employees.map((employee) => ({
+        company_code: employee.companyCode,
+        file_number: employee.fileNumber,
+        employee_name: employee.employeeName,
+        last_seen_at: savedAt,
+        source: "roster_upload",
+        source_file: file.name,
+        updated_at: savedAt,
+      })), { onConflict: "company_code,file_number" });
+      if (saveError) throw new Error(`Employees were read, but could not be saved to the shared directory: ${saveError.message}`);
       setSelected({});
       setSearch("");
+      setRosterName(file.name);
+      await refreshDirectory();
+      setDirectoryMessage(`${employees.length.toLocaleString()} employees from ${file.name} were saved to the shared directory. They will remain available and matching records will update on later uploads.`);
     } catch (cause) {
       setRoster([]);
       setRosterName("");
@@ -108,11 +102,11 @@ export default function DrugTestReimbursement() {
 
   return <div className="payroll-tool-stack">
     <section className="panel payroll-upload-panel">
-      <div><h2>Load employees for this reimbursement</h2><p>Names and ADP File Numbers from the latest saved timecard report load automatically when available. You can also use the employee-hours CSV from Holiday Hours or another ADP roster CSV.</p></div>
+      <div><h2>Load employees for this reimbursement</h2><p>The saved directory is available here automatically. Upload an employee-hours CSV from Holiday Hours or another ADP roster to add or update names and file numbers.</p></div>
       <div className="payroll-upload-actions">
         <label className="upload-button payroll-file-button">{rosterName ? "Choose a different roster" : "Choose employee CSV"}<input ref={fileInput} type="file" accept=".csv,text/csv" onChange={(event) => void loadRoster(event.target.files?.[0])} /></label>
         {rosterName && <span>{rosterName} · {roster.length.toLocaleString()} employees</span>}
-        <button type="button" className="secondary-button" disabled={directoryLoading} onClick={() => { manualRosterLoaded.current = false; void refreshFromTimecards(); }}>{directoryLoading ? "Refreshing…" : "Refresh from latest timecards"}</button>
+        <button type="button" className="secondary-button" disabled={directoryLoading} onClick={() => void refreshDirectory()}>{directoryLoading ? "Refreshing…" : "Refresh employee directory"}</button>
       </div>
     </section>
 
@@ -139,7 +133,7 @@ export default function DrugTestReimbursement() {
             return <tr key={key}><td>{employee.employeeName}</td><td>{employee.fileNumber}</td><td>{employee.companyCode}</td><td><input className="holiday-hours-edit" aria-label={`Hours for ${employee.employeeName}`} type="number" min="0" step="0.01" value={employee.hours} onChange={(event) => setSelected((current) => ({ ...current, [key]: { ...current[key], hours: event.target.value } }))} /></td><td><button type="button" className="archive-button" onClick={() => setSelected((current) => { const next = { ...current }; delete next[key]; return next; })}>Remove</button></td></tr>;
           })}
         </tbody></table></div> : <p className="payroll-preview-note">Search the roster above and add the employees who completed a drug test.</p>}
-        <p className="payroll-preview-note">Each employee starts at 1.00 hour. Adjust the amount for each person as needed. This list stays in the browser and is not saved to payroll history.</p>
+        <p className="payroll-preview-note">Each employee starts at 1.00 hour. Adjust the amount for each person as needed. Employee names and file numbers stay in the shared payroll directory; this reimbursement selection stays in the browser.</p>
         <div className="holiday-preupload-fields" style={{ padding: 18 }}>
           <div>
             <label>Batch ID<input type="text" value={batchId} onChange={(event) => setBatchId(event.target.value)} /></label>
@@ -156,7 +150,7 @@ export default function DrugTestReimbursement() {
         <p className="eyebrow">ADP format</p>
         <h2 style={{ marginTop: 0 }}>Same five-column CSV structure as Holiday Hours</h2>
         <p><code>Co Code, Batch ID, File #, Hours 3 Code, Hours 3 Amount</code></p>
-        <p>The employee search and adjustable hours are ready to use after loading a roster. The Hours 3 Code defaults to DRG, and the hours amount is exported as entered. The Hub does not determine a dollar amount for regular pay or fringe.</p>
+        <p>The employee directory is shared by payroll users and stays saved between uploads. Roster uploads add or update employees; timecard uploads add or update them when the ADP File Number column is mapped. The Hours 3 Code defaults to DRG, and the hours amount is exported as entered.</p>
       </div>
     </section>
   </div>;
