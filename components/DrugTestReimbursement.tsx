@@ -15,7 +15,7 @@ export default function DrugTestReimbursement() {
   const [search, setSearch] = useState("");
   const [error, setError] = useState("");
   const [batchId, setBatchId] = useState("Drug Test");
-  const [hoursCode, setHoursCode] = useState("");
+  const [hoursCode, setHoursCode] = useState("DRG");
 
   const matches = useMemo(() => {
     const query = search.trim().toLocaleLowerCase();
@@ -68,7 +68,7 @@ export default function DrugTestReimbursement() {
 
   return <div className="payroll-tool-stack">
     <section className="panel payroll-upload-panel">
-      <div><h2>Load employees for this reimbursement</h2><p>Use the employee-hours CSV from Holiday Hours or another ADP roster CSV with Company Code, File Number, and employee name.</p></div>
+      <div><h2>Load employees for this reimbursement</h2><p>Use the employee-hours CSV from Holiday Hours or another ADP roster CSV with Company Code, File Number, and employee name. New timecard uploads do not refresh this list automatically.</p></div>
       <div className="payroll-upload-actions">
         <label className="upload-button payroll-file-button">{rosterName ? "Choose a different roster" : "Choose employee CSV"}<input ref={fileInput} type="file" accept=".csv,text/csv" onChange={(event) => void loadRoster(event.target.files?.[0])} /></label>
         {rosterName && <span>{rosterName} · {roster.length.toLocaleString()} employees</span>}
@@ -102,7 +102,7 @@ export default function DrugTestReimbursement() {
             <label>Batch ID<input type="text" value={batchId} onChange={(event) => setBatchId(event.target.value)} /></label>
             <label>Hours 3 Code<input type="text" value={hoursCode} onChange={(event) => setHoursCode(event.target.value)} placeholder="Enter the ADP code confirmed for regular pay + fringe" /></label>
           </div>
-          <p className="payroll-preview-note">Use the Hours 3 Code ADP confirms will calculate both regular pay and fringe correctly. The Hub cannot validate an earning code against ADP.</p>
+          <p className="payroll-preview-note">DRG is set as the Hours 3 Code. The Hub cannot validate earning-code behavior against ADP; this uses the same file columns as Holiday Hours.</p>
           <button type="button" className="upload-button" disabled={!selectedRows.length || !batchId.trim() || !hoursCode.trim() || !validAmounts} onClick={downloadImport}>Download for ADP</button>
         </div>
       </section>
@@ -113,7 +113,7 @@ export default function DrugTestReimbursement() {
         <p className="eyebrow">ADP format</p>
         <h2 style={{ marginTop: 0 }}>Same five-column CSV structure as Holiday Hours</h2>
         <p><code>Co Code, Batch ID, File #, Hours 3 Code, Hours 3 Amount</code></p>
-        <p>The employee search and adjustable hours are ready to use after loading a roster. Enter the Hours 3 Code only after ADP confirms it applies the correct regular pay and fringe amounts; the download remains unavailable until a code is entered.</p>
+        <p>The employee search and adjustable hours are ready to use after loading a roster. The Hours 3 Code defaults to DRG, and the hours amount is exported as entered. The Hub does not determine a dollar amount for regular pay or fringe.</p>
       </div>
     </section>
   </div>;
