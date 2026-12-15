@@ -19,7 +19,6 @@ type SavedReimbursement = {
 };
 
 type PeriodEntryRow = { company_code: string; file_number: string; employee_name: string; hours: number | string };
-type PeriodSettings = { period_start: string; period_end: string; pay_code: string };
 
 const employeeKey = (employee: PayrollEmployeeRosterRow) => `${employee.companyCode}\u0000${employee.fileNumber}`;
 const ADP_BATCH_ID = "Drug Test";
@@ -33,16 +32,11 @@ export default function DrugTestReimbursement() {
   const [payrollSearch, setPayrollSearch] = useState("");
   const [directoryLoading, setDirectoryLoading] = useState(false);
   const [directoryError, setDirectoryError] = useState("");
-  const [directoryCount, setDirectoryCount] = useState(0);
   const [periodStart, setPeriodStart] = useState("");
   const [periodEnd, setPeriodEnd] = useState("");
-  const [draftPeriodStart, setDraftPeriodStart] = useState("");
-  const [draftPeriodEnd, setDraftPeriodEnd] = useState("");
   const [payCode, setPayCode] = useState("DRG");
   const [periodLoading, setPeriodLoading] = useState(true);
-  const [periodSaving, setPeriodSaving] = useState(false);
   const [periodError, setPeriodError] = useState("");
-  const [periodMessage, setPeriodMessage] = useState("");
   const [listLoading, setListLoading] = useState(false);
   const [listError, setListError] = useState("");
   const [listMessage, setListMessage] = useState("");
@@ -90,7 +84,6 @@ export default function DrugTestReimbursement() {
     }
     const employees = (data ?? []).map((row) => ({ companyCode: String(row.company_code), fileNumber: String(row.file_number), employeeName: String(row.employee_name) }));
     setRoster(employees);
-    setDirectoryCount(employees.length);
   }, []);
 
   const refreshEntries = useCallback(async (start: string, end: string) => {
@@ -119,28 +112,44 @@ export default function DrugTestReimbursement() {
 
   const refreshSettings = useCallback(async () => {
     setPeriodError("");
-    const { data, error: settingsError } = await supabase.from("drug_test_reimbursement_period_settings")
-      .select("period_start,period_end,pay_code").eq("singleton", true).maybeSingle();
+    const [{ data: settings, error: settingsError }, { data: latestTimecard, error: timecardError }] = await Promise.all([
+      supabase.from("drug_test_reimbursement_period_settings")
+        .select("period_start,period_end,pay_code").eq("singleton", true).maybeSingle(),
+      supabase.from("timecard_summary_history").select("period_start,period_end")
+        .is("archived_at", null).order("period_end", { ascending: false }).order("saved_at", { ascending: false }).limit(1).maybeSingle(),
+    ]);
     setPeriodLoading(false);
     if (settingsError) {
       setPeriodError("The shared payroll period could not be loaded.");
       return null;
     }
-    if (!data) {
-      setPeriodStart("");
-      setPeriodEnd("");
-      setDraftPeriodStart("");
-      setDraftPeriodEnd("");
-      setPayCode("DRG");
+    if (timecardError && !settings) {
+      setPeriodError("The latest timecard period could not be loaded. Refresh to try again.");
       return null;
     }
-    const settings = data as PeriodSettings;
-    setPeriodStart(settings.period_start);
-    setPeriodEnd(settings.period_end);
-    setDraftPeriodStart(settings.period_start);
-    setDraftPeriodEnd(settings.period_end);
-    setPayCode(settings.pay_code || "DRG");
-    return settings;
+    const activeStart = latestTimecard?.period_start || settings?.period_start || "";
+    const activeEnd = latestTimecard?.period_end || settings?.period_end || "";
+    const activePayCode = settings?.pay_code || "DRG";
+    if (activeStart && activeEnd && (settings?.period_start !== activeStart || settings?.period_end !== activeEnd)) {
+      const { data: authData } = await supabase.auth.getUser();
+      const { error: settingSaveError } = await supabase.from("drug_test_reimbursement_period_settings").upsert({
+        singleton: true,
+        period_start: activeStart,
+        period_end: activeEnd,
+        pay_code: activePayCode,
+        updated_by: authData.user?.id,
+        updated_at: new Date().toISOString(),
+      }, { onConflict: "singleton" });
+      if (settingSaveError) {
+        setPeriodError("The active reimbursement period could not be updated from the latest timecards.");
+        return null;
+      }
+    }
+    setPeriodStart(activeStart);
+    setPeriodEnd(activeEnd);
+    setPayCode(activePayCode);
+    if (!activeStart || !activeEnd) setPeriodError("Upload a timecard with a saved pay period to start the shared reimbursement list.");
+    return activeStart && activeEnd ? { period_start: activeStart, period_end: activeEnd, pay_code: activePayCode } : null;
   }, []);
 
   const refreshHistory = useCallback(async () => {
@@ -162,9 +171,17 @@ export default function DrugTestReimbursement() {
     void refreshHistory();
     void refreshSettings();
     const refreshTimer = window.setInterval(() => {
-      if (document.visibilityState === "visible") void refreshDirectory();
+      if (document.visibilityState === "visible") {
+        void refreshDirectory();
+        void refreshSettings();
+      }
     }, 15000);
-    const refreshOnFocus = () => { if (document.visibilityState === "visible") void refreshDirectory(); };
+    const refreshOnFocus = () => {
+      if (document.visibilityState === "visible") {
+        void refreshDirectory();
+        void refreshSettings();
+      }
+    };
     document.addEventListener("visibilitychange", refreshOnFocus);
     window.addEventListener("focus", refreshOnFocus);
     return () => {
@@ -193,38 +210,6 @@ export default function DrugTestReimbursement() {
       document.body.classList.remove("drug-test-print-mode");
     };
   }, [printRecordId, printRecord]);
-
-  async function setSharedPeriod() {
-    if (!isDateRangeValid(draftPeriodStart, draftPeriodEnd)) {
-      setPeriodError("Enter a valid start date and end date for the pay period.");
-      return;
-    }
-    setPeriodSaving(true);
-    setPeriodError("");
-    setPeriodMessage("");
-    try {
-      const { data: authData, error: authError } = await supabase.auth.getUser();
-      if (authError || !authData.user) throw new Error("Your payroll session expired. Sign in again, then set the period.");
-      const { error: saveError } = await supabase.from("drug_test_reimbursement_period_settings").upsert({
-        singleton: true,
-        period_start: draftPeriodStart,
-        period_end: draftPeriodEnd,
-        pay_code: payCode.trim() || "DRG",
-        updated_by: authData.user.id,
-        updated_at: new Date().toISOString(),
-      }, { onConflict: "singleton" });
-      if (saveError) throw saveError;
-      setPeriodStart(draftPeriodStart);
-      setPeriodEnd(draftPeriodEnd);
-      setPeriodMessage(`Shared list set to ${dayLabel(draftPeriodStart)}–${dayLabel(draftPeriodEnd)}.`);
-      setHistoryMessage("");
-      await refreshEntries(draftPeriodStart, draftPeriodEnd);
-    } catch (cause) {
-      setPeriodError(cause instanceof Error ? cause.message : "The pay period could not be saved.");
-    } finally {
-      setPeriodSaving(false);
-    }
-  }
 
   async function refreshSharedList() {
     const settings = await refreshSettings();
@@ -404,23 +389,10 @@ export default function DrugTestReimbursement() {
 
   return <div className="payroll-tool-stack drug-test-tool">
     <section className="panel payroll-results">
-      <div className="panel-heading payroll-result-heading">
-        <div><p className="eyebrow">Shared pay period</p><h2>Choose reimbursement period</h2><span>Changes here apply to the shared list for payroll users.</span></div>
-        <button type="button" className="secondary-button" disabled={periodLoading || periodSaving} onClick={() => void refreshSharedList()}>{periodLoading ? "Loading…" : periodSaving ? "Saving…" : "Refresh shared list"}</button>
-      </div>
-      <div className="drug-test-period-fields">
-        <label>Period start<input type="date" value={draftPeriodStart} onChange={(event) => setDraftPeriodStart(event.target.value)} /></label>
-        <label>Period end<input type="date" value={draftPeriodEnd} onChange={(event) => setDraftPeriodEnd(event.target.value)} /></label>
-        <label>Payroll number<input type="search" value={payrollSearch} onChange={(event) => setPayrollSearch(event.target.value)} placeholder="Example: #49" /></label>
-        <button type="button" className="upload-button" disabled={periodSaving || !isDateRangeValid(draftPeriodStart, draftPeriodEnd) || !payCode.trim()} onClick={() => void setSharedPeriod()}>{periodSaving ? "Saving…" : "Use this period"}</button>
-      </div>
-      {periodError && <p className="drug-test-history-error" role="alert">{periodError}</p>}
-      {periodMessage && <p className="drug-test-history-message" role="status">{periodMessage}</p>}
-    </section>
-
-    <section className="panel payroll-results">
-      <div className="panel-heading payroll-result-heading"><div><p className="eyebrow">Step 1</p><h2>Find and add employees</h2><span>Search by name or payroll number.</span></div><span>{directoryCount.toLocaleString()} employees</span></div>
+      <div className="panel-heading payroll-result-heading"><div><p className="eyebrow">Employee lookup</p><h2>Find and add employees</h2><span>Search by name or payroll number.</span></div><button type="button" className="secondary-button" disabled={directoryLoading || periodLoading} onClick={() => void refreshSharedList()}>{directoryLoading || periodLoading ? "Refreshing…" : "Refresh employee list"}</button></div>
+      <label className="holiday-employee-search">Payroll number<input type="search" value={payrollSearch} onChange={(event) => setPayrollSearch(event.target.value)} placeholder="Example: #49" /></label>
       <label className="holiday-employee-search">Employee name<input type="search" value={search} onChange={(event) => { setSearch(event.target.value); setManualName(event.target.value); }} placeholder="Start typing a name" /></label>
+      {periodError && <p className="drug-test-history-error" role="alert">{periodError}</p>}
       {directoryError && <p className="drug-test-history-error" role="alert">{directoryError}</p>}
       {directoryLoading && !roster.length && <p className="payroll-preview-note" role="status">Refreshing employee directory…</p>}
       {(search.trim() || payrollSearch.trim()) && <div className="table-scroll"><table className="data-table payroll-preview-table"><thead><tr><th>Employee</th><th>Payroll #</th><th>Company code</th><th></th></tr></thead><tbody>
@@ -441,7 +413,7 @@ export default function DrugTestReimbursement() {
     </section>
 
     <section className="panel payroll-results">
-      <div className="panel-heading payroll-result-heading"><div><p className="eyebrow">Step 2</p><h2>Shared reimbursement list</h2><span>{dayLabel(periodStart)}–{dayLabel(periodEnd)} · {selectedRows.length} employee{selectedRows.length === 1 ? "" : "s"} · {totalHours.toFixed(2)} hours</span></div><button type="button" className="secondary-button" disabled={listLoading || !periodStart || !periodEnd} onClick={() => void refreshEntries(periodStart, periodEnd)}>{listLoading ? "Refreshing…" : "Refresh list"}</button></div>
+      <div className="panel-heading payroll-result-heading"><div><p className="eyebrow">Current biweekly period</p><h2>Shared reimbursement list</h2><span>{selectedRows.length} employee{selectedRows.length === 1 ? "" : "s"} · {totalHours.toFixed(2)} hours</span></div><button type="button" className="secondary-button" disabled={listLoading || !periodStart || !periodEnd} onClick={() => void refreshEntries(periodStart, periodEnd)}>{listLoading ? "Refreshing…" : "Refresh list"}</button></div>
       {listLoading && !selectedRows.length ? <p className="payroll-preview-note" role="status">Loading the shared reimbursement list…</p> : selectedRows.length ? <div className="table-scroll"><table className="data-table payroll-preview-table"><thead><tr><th>Employee</th><th>Payroll #</th><th>Company code</th><th>Hours</th><th></th></tr></thead><tbody>
         {selectedRows.map((employee) => <tr key={employeeKey(employee)}><td>{employee.employeeName}</td><td>{employee.fileNumber}</td><td>{employee.companyCode}</td><td><input className="holiday-hours-edit" aria-label={`Hours for ${employee.employeeName}`} type="number" min="0" step="0.01" value={employee.hours} onChange={(event) => setSharedRows((rows) => rows.map((row) => employeeKey(row) === employeeKey(employee) ? { ...row, hours: event.target.value } : row))} onBlur={(event) => void updateEmployeeHours(employee, event.target.value)} /></td><td><button type="button" className="archive-button" onClick={() => void removeEmployee(employee)}>Remove</button></td></tr>)}
       </tbody></table></div> : <p className="drug-test-history-empty">No employees have been added for this period yet.</p>}
