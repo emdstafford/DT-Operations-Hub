@@ -21,7 +21,7 @@ type SavedReimbursement = {
 type PeriodEntryRow = { company_code: string; file_number: string; employee_name: string; hours: number | string };
 
 const employeeKey = (employee: PayrollEmployeeRosterRow) => `${employee.companyCode}\u0000${employee.fileNumber}`;
-const ADP_BATCH_ID = "Drug Test";
+const ADP_BATCH_ID = "Drug Test Reimbursement";
 const isDateRangeValid = (start: string, end: string) => Boolean(start && end && start <= end);
 const dayLabel = (value: string | null) => value ? new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" }).format(new Date(`${value}T12:00:00Z`)) : "Not set";
 
@@ -312,7 +312,7 @@ export default function DrugTestReimbursement() {
     const quote = (value: string) => /[",\r\n]/.test(value) ? `"${value.replaceAll('"', '""')}"` : value;
     const csv = [
       ["Co Code", "Batch ID", "File #", "Hours 3 Code", "Hours 3 Amount"],
-      ...selectedRows.map((employee) => [employee.companyCode, ADP_BATCH_ID, employee.fileNumber, payCode.trim(), Number(employee.hours).toFixed(2)]),
+      ...selectedRows.map((employee) => ["HNE", ADP_BATCH_ID, employee.fileNumber, payCode.trim(), Number(employee.hours).toFixed(2)]),
     ].map((row) => row.map(quote).join(",")).join("\r\n") + "\r\n";
     const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
     const link = document.createElement("a");
