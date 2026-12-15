@@ -8,7 +8,7 @@ export default function DrugTestReimbursementPage() {
       <div>
         <p className="eyebrow">Restricted payroll tools</p>
         <h1>Drug Test Reimbursement</h1>
-        <p>Search an employee roster, add employees, and adjust drug test work hours.</p>
+        <p>Search the saved employee directory, add employees, and adjust reimbursable hours.</p>
       </div>
       <div className="payroll-page-actions"><Link className="secondary-button" href="/payroll">All Payroll Tools</Link></div>
     </header>
