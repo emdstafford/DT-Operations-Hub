@@ -214,6 +214,27 @@ export default function TimecardPacket({ reprintMode = false }: { reprintMode?: 
   const printContracts = eligibleContracts.filter(({ contract, people }) =>
     (!selectedContract || contract === selectedContract) &&
     (!selectedSupervisor || supervisorsFor(contract, people.flatMap((person) => person.rows)).includes(selectedSupervisor)));
+  const excludedRows = result.rows.filter((row) => omitFromTimecardPrint(row.contract)).sort((a, b) =>
+    a.contract.localeCompare(b.contract, undefined, { numeric: true }) ||
+    a.last.localeCompare(b.last, undefined, { sensitivity: "base" }) ||
+    a.first.localeCompare(b.first, undefined, { sensitivity: "base" }) ||
+    a.date.localeCompare(b.date) || a.inTime.localeCompare(b.inTime));
+  function downloadExcludedRows() {
+    if (!excludedRows.length) return;
+    const worksheet = XLSX.utils.json_to_sheet(excludedRows.map((row) => ({
+      "Work Date": row.date,
+      Driver: `${row.first} ${row.last}`.trim(),
+      Contract: row.contract,
+      "Time In": row.inTime,
+      "Time Out": row.outTime,
+      Hours: row.hundredths / 100,
+    })));
+    worksheet["!cols"] = [{ wch: 14 }, { wch: 28 }, { wch: 14 }, { wch: 14 }, { wch: 14 }, { wch: 10 }];
+    const workbook = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(workbook, worksheet, "Excluded Timecards");
+    const safeName = (payrollName.trim() || "timecards").replace(/[^a-z0-9_-]+/gi, "-").replace(/^-+|-+$/g, "");
+    XLSX.writeFile(workbook, `${safeName}-excluded-shuttle-van.xlsx`);
+  }
 
   async function readFile(upload?: File) {
     if (!upload) return;
@@ -359,6 +380,12 @@ export default function TimecardPacket({ reprintMode = false }: { reprintMode?: 
       {comparisonStatus === "ready" && !previousPayroll && <p>No previous payroll is available. Choose a saved comparison payroll above.</p>}
       {!printContracts.length && <p>No contracts match this selection.</p>}
     </section>}
+    {ready && excludedRows.length > 0 && <details className="panel no-print timecard-excluded-rows">
+      <summary>Excluded Shuttle and Van timecards · {excludedRows.length} shifts · {hoursLabel(total(excludedRows))} hours</summary>
+      <p>These entries are kept out of the printed payroll packet. Download them as an Excel spreadsheet to add to the separate tracking sheet.</p>
+      <button type="button" className="primary-link" onClick={downloadExcludedRows}>Download excluded timecards (.xlsx)</button>
+      <div className="table-scroll"><table className="data-table"><thead><tr><th>Work date</th><th>Driver</th><th>Contract</th><th>Time in</th><th>Time out</th><th>Hours</th></tr></thead><tbody>{excludedRows.map((row, index) => <tr key={`${row.contract}-${row.employeeId}-${row.date}-${row.inTime}-${index}`}><td>{dateLabel(row.date)}</td><td>{row.first} {row.last}</td><td>{row.contract}</td><td>{clock(row.inTime)}</td><td>{clock(row.outTime)}</td><td>{hoursLabel(row.hundredths)}</td></tr>)}</tbody></table></div>
+    </details>}
     <section className="panel timecard-actions no-print"><button className="primary-link" disabled={!ready || !printContracts.length || supervisorStatus === "loading" || comparisonStatus !== "ready" || !previousPayroll} onClick={() => window.print()}>Print payroll report with timecards</button><span>{ready ? `${printContracts.length} contracts. Each starts on a new page. 030512, 01SHDR, and 011VAN are omitted from this packet.` : "Choose one report. All rows must be readable before printing."}</span></section>
 
     {ready && <div className="timecard-packet"><div className="timecard-screen-heading no-print"><h2>Packet preview</h2><p>Check the hours and contract assignments before printing the packet. “Not matched” means no unambiguous previous total was found; no change is calculated for that entry.</p></div>{printContracts.map(({ contract, people }) => {
