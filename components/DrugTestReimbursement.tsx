@@ -21,7 +21,7 @@ type SavedReimbursement = {
 type PeriodEntryRow = { company_code: string; file_number: string; employee_name: string; hours: number | string };
 
 const employeeKey = (employee: PayrollEmployeeRosterRow) => `${employee.companyCode}\u0000${employee.fileNumber}`;
-const ADP_BATCH_ID = "Drug Test Reimbursement";
+const ADP_BATCH_ID = "Drug Test";
 const isDateRangeValid = (start: string, end: string) => Boolean(start && end && start <= end);
 const dayLabel = (value: string | null) => value ? new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" }).format(new Date(`${value}T12:00:00Z`)) : "Not set";
 
