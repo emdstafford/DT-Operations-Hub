@@ -30,6 +30,7 @@ export default function DrugTestReimbursement() {
   const [roster, setRoster] = useState<PayrollEmployeeRosterRow[]>([]);
   const [sharedRows, setSharedRows] = useState<SelectedEmployee[]>([]);
   const [search, setSearch] = useState("");
+  const [payrollSearch, setPayrollSearch] = useState("");
   const [directoryLoading, setDirectoryLoading] = useState(false);
   const [directoryError, setDirectoryError] = useState("");
   const [directoryCount, setDirectoryCount] = useState(0);
@@ -47,7 +48,6 @@ export default function DrugTestReimbursement() {
   const [listMessage, setListMessage] = useState("");
   const [manualAddOpen, setManualAddOpen] = useState(false);
   const [manualName, setManualName] = useState("");
-  const [manualPayrollNumber, setManualPayrollNumber] = useState("");
   const [manualCompanyCode, setManualCompanyCode] = useState("HNE");
   const [manualSaving, setManualSaving] = useState(false);
   const [history, setHistory] = useState<SavedReimbursement[]>([]);
@@ -59,11 +59,20 @@ export default function DrugTestReimbursement() {
   const [printRecordId, setPrintRecordId] = useState("");
 
   const matches = useMemo(() => {
-    const query = search.trim().toLocaleLowerCase();
-    if (!query) return [];
+    const nameQuery = search.trim().toLocaleLowerCase();
+    const numberQuery = payrollSearch.trim().toLocaleLowerCase().replace(/^#/, "");
+    if (!nameQuery && !numberQuery) return [];
     const alreadyAdded = new Set(sharedRows.map(employeeKey));
-    return roster.filter((employee) => !alreadyAdded.has(employeeKey(employee)) && `${employee.employeeName} ${employee.fileNumber}`.toLocaleLowerCase().includes(query)).slice(0, 40);
-  }, [roster, search, sharedRows]);
+    return roster.filter((employee) => !alreadyAdded.has(employeeKey(employee))
+      && (!nameQuery || employee.employeeName.toLocaleLowerCase().includes(nameQuery))
+      && (!numberQuery || employee.fileNumber.toLocaleLowerCase().replace(/^#/, "").includes(numberQuery))).slice(0, 40);
+  }, [roster, search, payrollSearch, sharedRows]);
+  const employeeAlreadyInDirectory = useMemo(() => {
+    const nameQuery = search.trim().toLocaleLowerCase();
+    const numberQuery = payrollSearch.trim().toLocaleLowerCase().replace(/^#/, "");
+    return roster.some((employee) => (!nameQuery || employee.employeeName.toLocaleLowerCase().includes(nameQuery))
+      && (!numberQuery || employee.fileNumber.toLocaleLowerCase().replace(/^#/, "").includes(numberQuery)));
+  }, [roster, search, payrollSearch]);
   const selectedRows = [...sharedRows].sort((a, b) => a.employeeName.localeCompare(b.employeeName, undefined, { sensitivity: "base" }));
   const totalHours = selectedRows.reduce((total, employee) => total + (Number(employee.hours) || 0), 0);
   const validAmounts = selectedRows.every((employee) => employee.hours.trim() !== "" && Number.isFinite(Number(employee.hours)) && Number(employee.hours) >= 0);
@@ -264,7 +273,7 @@ export default function DrugTestReimbursement() {
     event.preventDefault();
     const employee = {
       companyCode: manualCompanyCode.trim().toUpperCase(),
-      fileNumber: manualPayrollNumber.trim(),
+      fileNumber: payrollSearch.trim(),
       employeeName: manualName.trim(),
     };
     if (!employee.companyCode || !employee.fileNumber || !employee.employeeName) return;
@@ -299,10 +308,11 @@ export default function DrugTestReimbursement() {
     await refreshDirectory();
     setManualAddOpen(false);
     setManualName("");
-    setManualPayrollNumber("");
     setManualCompanyCode("HNE");
     setManualSaving(false);
     await addEmployeeToSharedList(employee);
+    setSearch("");
+    setPayrollSearch("");
   }
 
   async function updateEmployeeHours(employee: SelectedEmployee, rawHours: string) {
@@ -390,7 +400,7 @@ export default function DrugTestReimbursement() {
     URL.revokeObjectURL(url);
   }
 
-  const unmatchedSearch = search.trim() && matches.length === 0;
+  const unmatchedSearch = Boolean((search.trim() || payrollSearch.trim()) && !employeeAlreadyInDirectory);
 
   return <div className="payroll-tool-stack drug-test-tool">
     <section className="panel payroll-results">
@@ -401,7 +411,7 @@ export default function DrugTestReimbursement() {
       <div className="drug-test-period-fields">
         <label>Period start<input type="date" value={draftPeriodStart} onChange={(event) => setDraftPeriodStart(event.target.value)} /></label>
         <label>Period end<input type="date" value={draftPeriodEnd} onChange={(event) => setDraftPeriodEnd(event.target.value)} /></label>
-        <label>Pay Code<input type="text" value={payCode} onChange={(event) => setPayCode(event.target.value)} maxLength={20} /></label>
+        <label>Payroll number<input type="search" value={payrollSearch} onChange={(event) => setPayrollSearch(event.target.value)} placeholder="Example: #49" /></label>
         <button type="button" className="upload-button" disabled={periodSaving || !isDateRangeValid(draftPeriodStart, draftPeriodEnd) || !payCode.trim()} onClick={() => void setSharedPeriod()}>{periodSaving ? "Saving…" : "Use this period"}</button>
       </div>
       {periodError && <p className="drug-test-history-error" role="alert">{periodError}</p>}
@@ -410,19 +420,18 @@ export default function DrugTestReimbursement() {
 
     <section className="panel payroll-results">
       <div className="panel-heading payroll-result-heading"><div><p className="eyebrow">Step 1</p><h2>Find and add employees</h2><span>Search by name or payroll number.</span></div><span>{directoryCount.toLocaleString()} employees</span></div>
-      <label className="holiday-employee-search">Employee name or payroll number<input type="search" value={search} onChange={(event) => { setSearch(event.target.value); setManualName(event.target.value); }} placeholder="Start typing a name or payroll number" /></label>
+      <label className="holiday-employee-search">Employee name<input type="search" value={search} onChange={(event) => { setSearch(event.target.value); setManualName(event.target.value); }} placeholder="Start typing a name" /></label>
       {directoryError && <p className="drug-test-history-error" role="alert">{directoryError}</p>}
       {directoryLoading && !roster.length && <p className="payroll-preview-note" role="status">Refreshing employee directory…</p>}
-      {search.trim() && <div className="table-scroll"><table className="data-table payroll-preview-table"><thead><tr><th>Employee</th><th>Payroll #</th><th>Company code</th><th></th></tr></thead><tbody>
+      {(search.trim() || payrollSearch.trim()) && <div className="table-scroll"><table className="data-table payroll-preview-table"><thead><tr><th>Employee</th><th>Payroll #</th><th>Company code</th><th></th></tr></thead><tbody>
         {matches.map((employee) => <tr key={employeeKey(employee)}><td>{employee.employeeName}</td><td>{employee.fileNumber}</td><td>{employee.companyCode}</td><td><button type="button" className="secondary-button" disabled={!isDateRangeValid(periodStart, periodEnd)} onClick={() => void addEmployeeToSharedList(employee)}>Add employee</button></td></tr>)}
         {matches.length === 0 && <tr><td colSpan={4}>{roster.length ? "No new employees match that search. They may already be on the shared list." : "No employees are in the saved directory yet."}</td></tr>}
       </tbody></table></div>}
-      {search.trim() && matches.length === 40 && <p className="payroll-preview-note">Showing 40 matches. Type more characters to narrow the list.</p>}
-      {unmatchedSearch && <details className="drug-test-manual-add" open={manualAddOpen} onToggle={(event) => setManualAddOpen(event.currentTarget.open)}>
-        <summary>Add an employee with a payroll number</summary>
+      {(search.trim() || payrollSearch.trim()) && matches.length === 40 && <p className="payroll-preview-note">Showing 40 matches. Type more characters to narrow the list.</p>}
+      {unmatchedSearch && payrollSearch.trim() && <details className="drug-test-manual-add" open={manualAddOpen} onToggle={(event) => setManualAddOpen(event.currentTarget.open)}>
+        <summary>Add an employee with this payroll number</summary>
         <form onSubmit={(event) => void addManualEmployee(event)}>
           <label>Employee name<input required value={manualName} onChange={(event) => setManualName(event.target.value)} /></label>
-          <label>Payroll number<input required value={manualPayrollNumber} onChange={(event) => setManualPayrollNumber(event.target.value)} /></label>
           <label>Company code<input required value={manualCompanyCode} onChange={(event) => setManualCompanyCode(event.target.value.toUpperCase())} maxLength={20} /></label>
           <button type="submit" className="upload-button" disabled={manualSaving || !isDateRangeValid(periodStart, periodEnd)}>{manualSaving ? "Adding…" : "Save employee and add to period"}</button>
         </form>
