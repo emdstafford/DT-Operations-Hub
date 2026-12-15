@@ -29,7 +29,6 @@ export default function DrugTestReimbursement() {
   const [roster, setRoster] = useState<PayrollEmployeeRosterRow[]>([]);
   const [sharedRows, setSharedRows] = useState<SelectedEmployee[]>([]);
   const [search, setSearch] = useState("");
-  const [payrollSearch, setPayrollSearch] = useState("");
   const [directoryLoading, setDirectoryLoading] = useState(false);
   const [directoryError, setDirectoryError] = useState("");
   const [periodStart, setPeriodStart] = useState("");
@@ -50,11 +49,9 @@ export default function DrugTestReimbursement() {
 
   const matches = useMemo(() => {
     const nameQuery = search.trim().toLocaleLowerCase();
-    const numberQuery = payrollSearch.trim().toLocaleLowerCase().replace(/^#/, "");
-    if (!nameQuery && !numberQuery) return [];
-    return roster.filter((employee) => (!nameQuery || employee.employeeName.toLocaleLowerCase().includes(nameQuery))
-      && (!numberQuery || employee.fileNumber.toLocaleLowerCase().replace(/^#/, "").includes(numberQuery))).slice(0, 40);
-  }, [roster, search, payrollSearch]);
+    if (!nameQuery) return [];
+    return roster.filter((employee) => employee.employeeName.toLocaleLowerCase().includes(nameQuery)).slice(0, 40);
+  }, [roster, search]);
   const selectedRows = [...sharedRows].sort((a, b) => a.employeeName.localeCompare(b.employeeName, undefined, { sensitivity: "base" }));
   const totalHours = selectedRows.reduce((total, employee) => total + (Number(employee.hours) || 0), 0);
   const validAmounts = selectedRows.every((employee) => employee.hours.trim() !== "" && Number.isFinite(Number(employee.hours)) && Number(employee.hours) >= 0);
@@ -329,20 +326,19 @@ export default function DrugTestReimbursement() {
 
   return <div className="payroll-tool-stack drug-test-tool">
     <section className="panel payroll-results">
-      <div className="panel-heading payroll-result-heading"><div><p className="eyebrow">Employee lookup</p><h2>Find and add employees</h2><span>Search by name or payroll number.</span></div><button type="button" className="secondary-button" disabled={directoryLoading || periodLoading} onClick={() => void refreshSharedList()}>{directoryLoading || periodLoading ? "Refreshing…" : "Refresh employee list"}</button></div>
-      <label className="holiday-employee-search">Payroll number<input type="search" value={payrollSearch} onChange={(event) => { setPayrollSearch(event.target.value); setSearch(""); }} placeholder="Example: #49" /></label>
-      <label className="holiday-employee-search">Employee name<input type="search" value={search} onChange={(event) => { setSearch(event.target.value); setPayrollSearch(""); }} placeholder="Start typing a name" /></label>
+      <div className="panel-heading payroll-result-heading"><div><p className="eyebrow">Employee lookup</p><h2>Find and add employees</h2><span>Search by employee name.</span></div><button type="button" className="secondary-button" disabled={directoryLoading || periodLoading} onClick={() => void refreshSharedList()}>{directoryLoading || periodLoading ? "Refreshing…" : "Refresh employee list"}</button></div>
+      <label className="holiday-employee-search">Employee name<input type="search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Start typing a name" /></label>
       {periodError && <p className="drug-test-history-error" role="alert">{periodError}</p>}
       {directoryError && <p className="drug-test-history-error" role="alert">{directoryError}</p>}
       {directoryLoading && !roster.length && <p className="payroll-preview-note" role="status">Refreshing employee directory…</p>}
-      {(search.trim() || payrollSearch.trim()) && <div className="table-scroll"><table className="data-table payroll-preview-table"><thead><tr><th>Employee</th><th>Payroll #</th><th>Company code</th><th></th></tr></thead><tbody>
+      {search.trim() && <div className="table-scroll"><table className="data-table payroll-preview-table"><thead><tr><th>Employee</th><th>Payroll #</th><th>Company code</th><th></th></tr></thead><tbody>
         {matches.map((employee) => {
           const alreadyAdded = sharedRows.some((row) => employeeKey(row) === employeeKey(employee));
           return <tr key={employeeKey(employee)}><td>{employee.employeeName}</td><td>{employee.fileNumber}</td><td>{employee.companyCode}</td><td><button type="button" className="secondary-button" disabled={alreadyAdded || !isDateRangeValid(periodStart, periodEnd)} onClick={() => void addEmployeeToSharedList(employee)}>{alreadyAdded ? "Already added" : "Add employee"}</button></td></tr>;
         })}
         {matches.length === 0 && <tr><td colSpan={4}>No employees matched the search.</td></tr>}
       </tbody></table></div>}
-      {(search.trim() || payrollSearch.trim()) && matches.length === 40 && <p className="payroll-preview-note">Showing 40 matches. Type more characters to narrow the list.</p>}
+      {search.trim() && matches.length === 40 && <p className="payroll-preview-note">Showing 40 matches. Type more characters to narrow the list.</p>}
       {listError && <p className="drug-test-history-error" role="alert">{listError}</p>}
       {listMessage && <p className="drug-test-history-message" role="status">{listMessage}</p>}
     </section>
