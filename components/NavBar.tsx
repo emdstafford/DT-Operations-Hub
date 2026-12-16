@@ -114,6 +114,7 @@ export default function NavBar({ operationsRole, payrollAccess, fuelAccess, tech
          </div>}
         </div>}
         {["admin","uploader","viewer"].includes(operationsRole)&&<a href="https://fast.usps.com/fast/main.action" target="_blank" rel="noopener noreferrer" title="Look up USPS facility NASS codes (opens in a new tab)">NASS Code Lookup</a>}
+        <Link className={pathname.startsWith("/status") ? "active" : ""} href="/status">System Status</Link>
         {fuelAccess && <Link className={pathname.startsWith("/fuel") ? "active" : ""} href="/fuel">Fuel</Link>}
         {payrollAccess && !isContractsFuelViewer && <Link className={pathname.startsWith("/payroll") ? "active" : ""} href="/payroll">Payroll</Link>}
         {techInvoiceAccess && !isContractsFuelViewer && <Link className={pathname.startsWith("/tech-invoices") ? "active" : ""} href="/tech-invoices">Tech Invoices{reviewAlertsEnabled&&billingAlerts>0&&<span className="ops-review-notice" title="Invoices inside their configured reminder window">{billingAlerts} due</span>}</Link>}
