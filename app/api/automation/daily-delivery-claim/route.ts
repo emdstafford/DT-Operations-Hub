@@ -1,3 +1,4 @@
+import { snapshotQuality } from "@/lib/dailyReportQuality";
 import { timingSafeEqual } from "node:crypto";
 import { NextResponse } from "next/server";
 import { automationDatabase } from "@/lib/server/saveAutomatedFourKitesReport";
@@ -56,9 +57,10 @@ async function certified(date: string) {
     .eq("report_type","usps_loads").eq("period_start",date).eq("period_end",date).limit(1);
   if (error) throw error;
   const snapshot = data?.[0];
-  return Boolean(snapshot && String(snapshot.source_file).startsWith("TQ_DAILY_") &&
+  const verified = Boolean(snapshot && String(snapshot.source_file).startsWith("TQ_DAILY_") &&
     snapshot.data?.sourceVerification?.provenance === "authorized_fourkites_signed_workbook" &&
     snapshot.data?.sourceVerification?.passed === true);
+  return { verified, quality: snapshotQuality(snapshot?.data, date) };
 }
 export async function POST(request: Request) {
   if (!authorized(request)) return response({ ok:false, error:"Unauthorized" },401);
@@ -77,7 +79,9 @@ export async function POST(request: Request) {
         (key.reportType === "individual" && !settings.individual_enabled))
       return response({ok:true,claimed:false,reason:"Delivery held in DT Hub"});
     if (!await validateRecipient(key)) return response({ok:true,claimed:false,reason:"Recipient is on hold or no longer authorized"});
-    if (!await certified(key.date)) return response({ok:true,claimed:false,reason:"Workbook not certified"});
+    const certification = await certified(key.date);
+    if (!certification.verified) return response({ok:true,claimed:false,reason:"Workbook not certified"});
+    if (certification.quality.held) return response({ok:true,claimed:false,status:"data_quality_hold",reason:certification.quality.reason,dataQuality:certification.quality});
     // Atomic ON CONFLICT DO NOTHING. Two flow runs cannot both claim the
     // same date/report/supervisor/recipient.
     const { data, error } = await db.from("daily_report_deliveries")

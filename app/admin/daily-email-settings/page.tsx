@@ -104,7 +104,7 @@ export default function DailyEmailSettingsPage(){
    threshold_percent:next.threshold_percent,
    updated_at:new Date().toISOString()
   }).eq("id",1).select("*").single();
-  if(result.error)setError(result.error.message);else{setSettings(result.data as Settings);setNotice("Settings saved in DT Hub. Power Automate will use these only after the delivery integration is completed.");}
+  if(result.error)setError(result.error.message);else{setSettings(result.data as Settings);setNotice("Settings saved in DT Hub. Scheduled delivery checks these settings before reserving each email.");}
   setBusy("");
  }
  async function saveRecipient(r:Recipient,patch:Partial<Recipient>){
@@ -136,7 +136,7 @@ export default function DailyEmailSettingsPage(){
  if(!admin)return <main className="page-shell operations-polish"><h1>Daily Email Settings</h1><p>Only DT administrators can change scheduled email settings.</p></main>;
  return <main className="page-shell dashboard-page operations-polish">
   <header className="hub-header"><div><p className="eyebrow">Administration · DT Intelligence Hub</p><h1>Daily Email Settings</h1><p>Manage thresholds, recipients, and holds in one place.</p></div><Link className="hub-secondary-link" href="/daily-reports">Daily Email Reports</Link></header>
-  <section className="panel"><strong style={{color:"#8a3b16"}}>Scheduled Power Automate delivery is still OFF during setup.</strong><p>Changes saved here do not start Power Automate. Sender routing and per-recipient confirmations must be verified before activation. Tonya Capps-Owens remains excluded from daily emails.</p></section>
+  <section className="panel"><strong>Automatic data quality hold</strong><p>Company and individual emails are held when company completion or available FourKites workbook tracking is below 90%, or daily stop data is missing or inconsistent. The supervisor review threshold below remains separate. Recipient approvals and duplicate prevention still apply.</p></section>
   {error&&<div role="alert" className="alert alert-error">{error}</div>}
   {notice&&<p role="status" className="ops-inline-note">{notice}</p>}
   {loading?<section className="panel">Loading settings…</section>:settings&&<>

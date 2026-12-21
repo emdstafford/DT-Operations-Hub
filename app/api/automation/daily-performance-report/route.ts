@@ -1,3 +1,4 @@
+import { snapshotQuality } from "@/lib/dailyReportQuality";
 import { timingSafeEqual } from "node:crypto";
 import { NextResponse } from "next/server";
 import { automationDatabase } from "@/lib/server/saveAutomatedFourKitesReport";
@@ -85,6 +86,15 @@ export async function GET(request: Request) {
     const expectedLoads = Number(matchingDay?.loadCount ?? 0);
     if (!snapshot?.source_file || !Number.isSafeInteger(expectedLoads) || expectedLoads < 1) {
       return NextResponse.json({ ok: true, ready: false, date: day, reason: "Daily import snapshot unavailable" }, { headers: { "Cache-Control": "no-store" } });
+    }
+    const quality = snapshotQuality(snapshot.data, day);
+    if (quality.held) {
+      // Return an explicit hold, not a list of false supervisor failures.
+      return NextResponse.json({ ok: true, ready: false, date: day, status: "data_quality_hold",
+        reason: quality.reason, dataQuality: quality, sendAuthorized: false,
+        sourceCompletenessCertified: false, recipientsValidated: false,
+        supervisors: [], individualReviews: [], individualReviewCount: 0, deliveryPlanPreview: [],
+      }, { headers: { "Cache-Control": "no-store" } });
     }
     if (expectedLoads > 25000) throw new Error("Daily data exceeds reporting limit");
 
@@ -630,6 +640,7 @@ export async function GET(request: Request) {
     return NextResponse.json({
       ok: true, ready: true, date: day,
       importVerified: true,
+      dataQuality: quality,
       // Certifies the received, signed FourKites workbook and saved daily
       // contents agree. Does NOT guarantee every expected upstream trip
       // appeared in FourKites or that its tracking is accurate.

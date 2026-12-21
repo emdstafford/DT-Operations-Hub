@@ -1,3 +1,4 @@
+import { snapshotQuality } from "@/lib/dailyReportQuality";
 import { timingSafeEqual } from "node:crypto";
 import { NextResponse } from "next/server";
 import { automationDatabase } from "@/lib/server/saveAutomatedFourKitesReport";
@@ -60,10 +61,13 @@ export async function GET(request: Request) {
       .eq("source_period_end", day);
     if (countError) throw countError;
     const actual = count ?? 0;
-    const ready = actual === expected;
+    const quality = snapshotQuality(report.data, day);
+    const ready = actual === expected && !quality.held;
     return NextResponse.json({
       ok: true, ready, date: day,
-      status: ready ? "import_verified" : "import_incomplete",
+      status: quality.held ? "data_quality_hold" : ready ? "import_verified" : "import_incomplete",
+      reason: quality.held ? quality.reason : ready ? "Daily import verified" : "Imported loads do not match the saved report",
+      dataQuality: quality,
       expectedLoads: expected, savedLoads: actual,
       // This verifies a dated import, NOT whether FourKites issued every
       // expected file or whether the email-delivery process has succeeded.

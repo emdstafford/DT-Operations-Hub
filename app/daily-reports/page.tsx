@@ -4,6 +4,7 @@ import {useCallback,useEffect,useMemo,useState} from "react";
 import Link from "next/link";
 import {supabase} from "@/lib/supabase";
 import {useAccessRole} from "@/components/AccessRole";
+import {snapshotQuality, type DailyQuality} from "@/lib/dailyReportQuality";
 
 type Recipient={name:string;email:string;recipient_type:"supervisor"|"distribution"|"cc"|"bcc";enabled:boolean};
 type Delivery={id:number;report_type:"company"|"individual";supervisor:string;recipient_email:string;status:"pending"|"sent"|"failed"|"skipped";attempted_at:string;sent_at:string|null;error_message:string|null};
@@ -31,20 +32,23 @@ export default function DailyReportsPage(){
  const [lastSent,setLastSent]=useState<string|null>(null);
  const [loading,setLoading]=useState(true);
  const [error,setError]=useState("");
+ const [quality,setQuality]=useState<DailyQuality|null>(null);
  const [message,setMessage]=useState("");
  const allowed=role==="admin";
 
  const refresh=useCallback(async()=>{
   if(!allowed)return;
-  setLoading(true);setError("");setMessage("");setDeliverySettings(null);setLastSent(null);setDeliveries([]);
-  const [recipients,report,deliveryAudit,emailSettings,lastDelivery]=await Promise.all([
+  setLoading(true);setError("");setMessage("");setDeliverySettings(null);setLastSent(null);setDeliveries([]);setQuality(null);
+  const [recipients,report,deliveryAudit,emailSettings,lastDelivery,snapshot]=await Promise.all([
    supabase.from("daily_report_recipients").select("name,email,recipient_type,enabled").order("recipient_type").order("name"),
    supabase.rpc("dashboard_hub_filtered",{p_start:day,p_end:day,p_grain:"day",p_contracts:null,p_supervisors:null,p_exclude_august_2026:false,p_max_completion:null,p_min_missed_stops:null}),
    supabase.from("daily_report_deliveries").select("id,report_type,supervisor,recipient_email,status,attempted_at,sent_at,error_message").eq("operating_date",day).order("attempted_at",{ascending:false}).limit(500),
    supabase.from("daily_email_settings").select("threshold_percent,delivery_enabled,company_enabled,individual_enabled").eq("id",1).single(),
-   supabase.from("daily_report_deliveries").select("sent_at").eq("status","sent").not("sent_at","is",null).order("sent_at",{ascending:false}).limit(1)
+   supabase.from("daily_report_deliveries").select("sent_at").eq("status","sent").not("sent_at","is",null).order("sent_at",{ascending:false}).limit(1),
+   supabase.from("report_history").select("data").eq("report_type","usps_loads").eq("period_start",day).eq("period_end",day).limit(1)
   ]);
   if(recipients.error||report.error||deliveryAudit.error||emailSettings.error){setError(recipients.error?.message||report.error?.message||deliveryAudit.error?.message||emailSettings.error?.message||"Unable to load reports");setLoading(false);return;}
+  setQuality(snapshot.error?null:snapshotQuality(snapshot.data?.[0]?.data,day));
   setReviewThreshold(Number(emailSettings.data?.threshold_percent??95));
   setDeliverySettings(emailSettings.data);
   setLastSent(lastDelivery.data?.[0]?.sent_at??null);
@@ -90,7 +94,8 @@ export default function DailyReportsPage(){
  const failedCount=deliveries.filter(d=>d.status==="failed").length;
  const pendingCount=deliveries.filter(d=>d.status==="pending").length;
  const paused=deliverySettings!==null&&(!deliverySettings.delivery_enabled||(!deliverySettings.company_enabled&&!deliverySettings.individual_enabled));
- const automationStatus=loading?"Checking…":!deliverySettings?"Status unavailable":paused?"Paused":failedCount?"Delivery errors":lastSent||sentCount?"Delivery verified":"Enabled · not yet verified";
+ const qualityHeld=!quality||quality.held;
+ const automationStatus=loading?"Checking…":!deliverySettings?"Status unavailable":paused?"Paused":qualityHeld?"Data quality hold":failedCount?"Delivery errors":lastSent||sentCount?"Delivery verified":"Enabled · not yet verified";
  const generalTo=distinct([...supervisors.map(r=>r.email),...distribution.map(r=>r.email)]);
  const generalCc=distinct(cc.map(r=>r.email));
  const generalBcc=distinct(bcc.map(r=>r.email));
@@ -129,7 +134,7 @@ export default function DailyReportsPage(){
  return <main className="page-shell dashboard-page operations-polish ops-daily-reports">
    <header className="hub-header"><div><p className="eyebrow">DT Intelligence Hub</p><h1>Daily Email Reports</h1><p>Preview previous-day results, verify recipients, and prepare the 8:00 AM Eastern distribution.</p></div><Link className="hub-secondary-link" href="/admin/daily-email-settings">Email Settings</Link></header>
    <section className="panel">
-    <div className="panel-heading"><div><h2>Automation status</h2><span>Sender: it@dtexpress.net · Daily at 8:00 AM Eastern</span></div><strong className={paused||failedCount?"ops-automation-off":"ops-inline-note"}>{automationStatus}</strong></div>
+    <div className="panel-heading"><div><h2>Automation status</h2><span>Sender: it@dtexpress.net · Daily at 8:00 AM Eastern</span></div><strong className={paused||failedCount||qualityHeld?"ops-automation-off":"ops-inline-note"}>{automationStatus}</strong></div>
     <p className="ops-summary">Scheduled delivery runs through Microsoft Power Automate. Status reflects saved Hub settings and recorded Microsoft 365 delivery results, not a live connection test. No messages are sent from this page.</p>
     {!loading&&deliverySettings&&<><p className="ops-summary"><strong>Company report:</strong> {deliverySettings.delivery_enabled&&deliverySettings.company_enabled?"Enabled":"Paused"} · <strong>Individual reviews:</strong> {deliverySettings.delivery_enabled&&deliverySettings.individual_enabled?"Enabled":"Paused"}<br/><strong>Last recorded successful delivery:</strong> {lastSent?new Date(lastSent).toLocaleString("en-US",{timeZone:"America/New_York"} )+" ET":"Not available"}</p><div className="ops-daily-stats"><div><small>Sent · selected day</small><strong>{sentCount}</strong></div><div><small>Failed · selected day</small><strong>{failedCount}</strong></div><div><small>Pending · selected day</small><strong>{pendingCount}</strong></div></div></>}
     <div className="ops-filter-grid"><label>Operating day<input type="date" value={day} onChange={e=>setDay(e.target.value)}/></label><div className="ops-daily-actions"><button type="button" className="hub-secondary-link" onClick={()=>setDay(yesterday())}>Previous day</button><button type="button" className="hub-secondary-link" onClick={()=>void refresh()} disabled={loading}>{loading?"Loading…":"Refresh"}</button></div></div>
@@ -137,24 +142,26 @@ export default function DailyReportsPage(){
    {error&&<div className="alert alert-error" role="alert">{error}</div>}
    {message&&<p role="status" className="ops-inline-note">{message}</p>}
    {loading?<section className="panel ops-form-section">Loading daily performance…</section>:<>
+    {qualityHeld&&<div role="alert" className="alert alert-error"><strong>Daily report held — investigate data quality.</strong><p>{quality?.reason||"Daily source snapshot could not be verified."} Company and individual automated emails are blocked for this report until a valid source is available. Existing delivery records are preserved.</p></div>}
+    {!qualityHeld&&quality?.completionPercent!==null&&quality?.completionPercent!==undefined&&quality.completionPercent<95&&<p className="ops-summary"><strong>Company completion below 95% target.</strong> Normal supervisor review rules apply.</p>}
     <section className="panel">
-     <div className="panel-heading"><div><h2>Previous-day performance</h2><span>{formatDate(day)}</span></div><span>{dayReady?below.length+" daily review(s) required":"No saved stops for this day"}</span></div>
+     <div className="panel-heading"><div><h2>Previous-day performance</h2><span>{formatDate(day)}</span></div><span>{qualityHeld?"Held for investigation":dayReady?below.length+" daily review(s) required":"No saved stops for this day"}</span></div>
      <div className="ops-daily-stats">
       <div><small>Completion</small><strong>{dayReady?pct(data.totals.completion_percent):"—"}</strong></div>
       <div><small>Missed stops</small><strong>{fmt(data.totals.incomplete_stops)}</strong></div>
-      <div><small>Daily supervisor reviews (overall or contract below {reviewThreshold}%)</small><strong>{below.length}</strong></div>
+      <div><small>Daily supervisor reviews (overall or contract below {reviewThreshold}%)</small><strong>{qualityHeld?"Held":below.length}</strong></div>
       <div><small>Supervisor emails missing</small><strong>{missing.length}</strong></div>
      </div>
      {!dayReady?<p className="ops-summary">No saved loads exist for this operating day. Do not send the daily report until the FourKites file has been fully imported and verified.</p>:missing.length>0?<p className="ops-summary">Recipient check: {missing.map(r=>r.supervisor).join(", ")} {missing.length===1?"does":"do"} not have an active matching address in the directory. Confirm before turning on distribution.</p>:<p className="ops-summary">Daily distribution addresses matched for the selected day. Verify report completeness before any automatic sending.</p>}
      {dayReady&&excludedDaily.length>0&&<p className="ops-summary">Tonya Capps-Owens is included in performance totals but excluded from ALL daily email distribution. Her individually assigned trips are reserved for her separate Monday-only report.</p>}
     </section>
-    {dayReady&&<section className="panel">
+    {dayReady&&!qualityHeld&&<section className="panel">
      <div className="panel-heading"><div><h2>Company-wide report preview</h2><span>To: {generalTo.length} unique addresses · CC: {generalCc.length} · BCC: {generalBcc.length} · same report every day</span></div><button className="hub-secondary-link" onClick={()=>void copy(companyBody)}>Copy preview</button></div>
      <pre className="ops-daily-preview">{companyBody}</pre>
     </section>}
     <section className="panel">
      <div className="panel-heading"><div><h2>Individual reviews — overall or any contract below {reviewThreshold}%</h2><span>All assigned contracts included. Daily recipients: supervisor and approved oversight contacts; Tonya excluded.</span></div></div>
-     {!below.length?<p className="ops-summary">{dayReady?`No eligible supervisor has an overall or individual contract below ${reviewThreshold}% for this day.`:"No completed daily report to evaluate yet."}</p>:below.map(r=>{
+     {qualityHeld?<p className="ops-summary">Individual review previews are withheld while the company report is under investigation.</p>:!below.length?<p className="ops-summary">{dayReady?`No eligible supervisor has an overall or individual contract below ${reviewThreshold}% for this day.`:"No completed daily report to evaluate yet."}</p>:below.map(r=>{
        const recipient=lookup(r.supervisor||"");
        const to=distinct([...(recipient?[recipient.email]:[]),...oversight]);
        const failing=failingBySupervisor.get(clean(r.supervisor||""))||[];

@@ -1,3 +1,4 @@
+import { dailyQuality } from "@/lib/dailyReportQuality";
 import { createHash, timingSafeEqual } from "node:crypto";
 import { NextResponse } from "next/server";
 import * as XLSX from "xlsx";
@@ -146,6 +147,10 @@ export async function POST(request: Request) {
     let validLoads = 0;
     for (const row of rows) {
       if (!String(row["Load Number"] ?? "").trim()) continue;
+      const requiredCounts = ["Stops Count", "Stops With Timestamp", "Incomplete Stops"];
+      if (requiredCounts.some(key => (typeof row[key] !== "number" && (typeof row[key] !== "string" || row[key].trim() === "")) || row[key] == null || !Number.isSafeInteger(Number(row[key])) || Number(row[key]) < 0)) {
+        return NextResponse.json({ ok: false, status: "data_quality_hold", error: "FourKites workbook has missing or invalid stop-count columns" }, { status: 422 });
+      }
       validLoads++;
       const tags = String(row.Tags ?? "");
       const day = tags.match(/(?:^|,)(\d{4}-\d{2}-\d{2})(?:,|$)/)?.[1];
@@ -153,6 +158,17 @@ export async function POST(request: Request) {
     }
     if (validLoads === 0 || dates.size === 0) {
       return NextResponse.json({ ok: false, error: "No dated FourKites loads found" }, { status: 422 });
+    }
+    const trackingSheet = workbook.Sheets["Tracking Performance"];
+    const trackingRows = trackingSheet ? XLSX.utils.sheet_to_json<Record<string, unknown>>(trackingSheet, { range: 4, defval: "" }) : [];
+    const carrierRows = trackingRows.filter(row => String(row["Carrier SCAC"] ?? "").trim().toUpperCase() === "DVPT");
+    let trackingPercent: number | undefined;
+    if (carrierRows.length && carrierRows.every(row => row["No. Of Loads"] !== "" && row["Tracked (Count)"] !== "" &&
+      Number.isSafeInteger(Number(row["No. Of Loads"])) && Number.isSafeInteger(Number(row["Tracked (Count)"])) &&
+      Number(row["Tracked (Count)"]) >= 0 && Number(row["No. Of Loads"]) >= Number(row["Tracked (Count)"]))) {
+      const total = carrierRows.reduce((n, row) => n + Number(row["No. Of Loads"]), 0);
+      const tracked = carrierRows.reduce((n, row) => n + Number(row["Tracked (Count)"]), 0);
+      if (total > 0) trackingPercent = tracked / total * 100;
     }
     const filename = decodeURIComponent(destination.pathname.split("/").at(-1) ?? "fourkites.xlsx");
     const sourceSha256 = createHash("sha256").update(bytes).digest("hex");
@@ -212,7 +228,7 @@ export async function POST(request: Request) {
         sha256: sourceSha256, rawLoadRows, datedLoadRows,
         targetDateRows: dayInRawWorkbook, duplicateCount: parsed.duplicateLoadNumbers.length,
         periodStart: parsed.periodStart, periodEnd: parsed.periodEnd,
-        passed: sourceVerified,
+        passed: sourceVerified, trackingPercent,
       });
       return NextResponse.json({
         ok: true,
@@ -223,6 +239,7 @@ export async function POST(request: Request) {
         // This establishes completeness relative to the received workbook,
         // not an independent guarantee of upstream FourKites coverage.
         receivedWorkbookVerified: sourceVerified,
+        dataQuality: dailyQuality(parsedDaily, trackingPercent),
       }, { headers: { "Cache-Control": "no-store" } });
     }
     return NextResponse.json({
