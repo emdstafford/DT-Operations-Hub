@@ -53,3 +53,16 @@ export function compareLines(previous: SamsaraContract,current: SamsaraContract)
       monthlyDelta:(oq===0||or!==null)&&(nq===0||nr!==null)?nq*Number(nr)-oq*Number(or):null};
   });
 }
+
+
+// A new dashboard export must be explicitly dated. Historical order observations
+// are not proof of a current connection or an active, cancellable license.
+export function deviceConnectionReview(assets:SamsaraAsset[],threshold:number,today=todayISO()){
+ const dashboard=assets.filter(a=>a.activation_status==="Seen in dashboard export"&&a.observed_on&&a.observed_on<=today);
+ const snapshot=dashboard.reduce<string|null>((latest,a)=>!latest||a.observed_on!>latest?a.observed_on:latest,null);
+ const fresh=snapshot!==null&&daysTo(today,snapshot)<=30;
+ const latest=dashboard.filter(a=>a.observed_on===snapshot);
+ const stale=latest.filter(a=>a.last_connected&&a.last_connected<=snapshot!&&daysTo(snapshot!,a.last_connected)>=threshold);
+ const missing=latest.filter(a=>!a.last_connected||a.last_connected>snapshot!);
+ return {snapshot,fresh,latest,stale,missing,older:assets.filter(a=>!latest.includes(a))};
+}
