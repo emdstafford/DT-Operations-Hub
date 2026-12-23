@@ -2,6 +2,9 @@
 
 import { ChangeEvent, FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { supabase } from "@/lib/supabase";
+import SamsaraRenewals from "@/components/SamsaraRenewals";
+import TechRenewalComparison, { annualInvoiceRenewals } from "@/components/TechRenewalComparison";
+import { estimatedYearCosts, isSamsara, renewalAlerts, type SamsaraContract } from "@/lib/samsara-renewals";
 
 type InvoiceStatus = "open" | "paid" | "void";
 type BillingFrequency = "one_time" | "monthly" | "biweekly" | "yearly";
@@ -11,6 +14,7 @@ type Invoice = {
   vendor: string;
   invoice_number: string | null;
   account_number: string | null;
+  samsara_contract_ref: string | null;
   billing_frequency: BillingFrequency;
   reminder_days_before: number;
   description: string;
@@ -27,6 +31,7 @@ type InvoiceDraft = {
   vendor: string;
   invoice_number: string;
   account_number: string;
+  samsara_contract_ref: string;
   billing_frequency: BillingFrequency;
   reminder_days_before: number;
   description: string;
@@ -47,7 +52,7 @@ type InvoicePdfDraft = {
 
 const invoiceCategories = ["Software", "Equipment", "Internet", "Phones", "IT support", "Other"];
 const billingFrequencyLabels: Record<BillingFrequency, string> = { one_time: "One-time", monthly: "Monthly", biweekly: "Biweekly", yearly: "Yearly" };
-const emptyDraft: InvoiceDraft = { vendor: "", invoice_number: "", account_number: "", billing_frequency: "one_time", reminder_days_before: 0, description: "", category: "Software", invoice_date: "", due_date: "", amount: 0, status: "open", paid_at: "", notes: "" };
+const emptyDraft: InvoiceDraft = { vendor: "", invoice_number: "", account_number: "", samsara_contract_ref: "", billing_frequency: "one_time", reminder_days_before: 0, description: "", category: "Software", invoice_date: "", due_date: "", amount: 0, status: "open", paid_at: "", notes: "" };
 function normalizeInvoiceVendor(value: string) {
   const vendor = value.trim().replace(/\s+/g, " ");
   return vendor.toLocaleLowerCase() === "north american dispatch systems llc" ? "LoadTrek" : vendor;
@@ -162,6 +167,18 @@ function missingInvoiceFields(draft: InvoiceDraft) {
 }
 
 export default function TechInvoiceTracker() {
+  const [view, setView] = useState<"invoices" | "renewals" | "samsara">("invoices");
+  const [contracts, setContracts] = useState<SamsaraContract[]>([]);
+  const [samsaraError, setSamsaraError] = useState("");
+  const [samsaraLoading, setSamsaraLoading] = useState(true);
+  const loadSamsara = useCallback(async () => {
+    setSamsaraLoading(true);
+    const { data, error } = await supabase.from("tech_samsara_contracts").select("*").order("issued_on", {ascending:false});
+    setContracts(error ? [] : (data || []) as SamsaraContract[]);
+    setSamsaraError(error?.message || "");
+    setSamsaraLoading(false);
+  }, []);
+  useEffect(() => { void loadSamsara(); }, [loadSamsara]);
   const [invoices, setInvoices] = useState<Invoice[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -186,7 +203,7 @@ export default function TechInvoiceTracker() {
 
   const loadInvoices = useCallback(async () => {
     setLoading(true);
-    const { data, error: loadError } = await supabase.from("tech_invoices").select("id, vendor, invoice_number, account_number, billing_frequency, reminder_days_before, description, category, invoice_date, due_date, amount, status, paid_at, notes, created_at").order("due_date", { ascending: true });
+    const { data, error: loadError } = await supabase.from("tech_invoices").select("id, vendor, invoice_number, account_number, samsara_contract_ref, billing_frequency, reminder_days_before, description, category, invoice_date, due_date, amount, status, paid_at, notes, created_at").order("due_date", { ascending: true });
     if (loadError) {
       setTableReady(false);
       setError(loadError.message);
@@ -209,8 +226,9 @@ export default function TechInvoiceTracker() {
       if (invoice.paid_at) years.add(Number(invoice.paid_at.slice(0, 4)));
       if (invoice.due_date) years.add(Number(invoice.due_date.slice(0, 4)));
     });
+    contracts.forEach(c=>{ if(c.starts_on) years.add(Number(c.starts_on.slice(0,4))); if(c.renews_on) years.add(Number(c.renews_on.slice(0,4))); });
     return [...years].sort((a, b) => b - a);
-  }, [invoices]);
+  }, [invoices, contracts]);
 
   const summary = useMemo(() => {
     const selectedYear = yearFilter === "all" ? null : Number(yearFilter);
@@ -233,6 +251,10 @@ export default function TechInvoiceTracker() {
     };
   }, [activeInvoices, paidInvoices, yearFilter]);
 
+  const samsaraEstimate = useMemo(() => estimatedYearCosts(contracts, activeInvoices, yearFilter), [contracts, activeInvoices, yearFilter]);
+  const recordedYear = summary.spent + activeInvoices.filter(i=>i.status==="open" && (yearFilter==="all"||i.due_date.startsWith(yearFilter))).reduce((sum,i)=>sum+Number(i.amount||0),0);
+  const upcomingRenewals = renewalAlerts(contracts);
+  const yearlyRenewals = annualInvoiceRenewals(activeInvoices, today());
   const billingReminders = useMemo(() => activeInvoices.flatMap((invoice) => {
     if (!invoice.reminder_days_before) return [];
     return upcomingBillDates(invoice, invoice.reminder_days_before).map((dueDate) => ({
@@ -348,6 +370,7 @@ export default function TechInvoiceTracker() {
           }
           const text = pageTexts.join("\n");
           if (!text.trim()) throw new Error("No selectable text found. Enter the invoice details below or remove this file.");
+          if (/\bquote\s*#\s*:?\s*Q-/i.test(text) && /\blicense term\b/i.test(text)) throw new Error("This is an order or renewal quote, not a payable invoice. Enter it in Samsara contracts instead.");
           const extracted = extractInvoiceFields(text);
           item.draft = applyLoadTrekDefaults({ ...emptyDraft, ...extracted, category: "Software", invoice_date: extracted.invoice_date || "" });
         } catch (pdfError) {
@@ -374,7 +397,7 @@ export default function TechInvoiceTracker() {
     setSaving(true);
     setError("");
     setNotice("");
-    const payload = pdfDrafts.map(({ draft }) => { const invoice = applyLoadTrekDefaults(draft); return { ...invoice, vendor: invoice.vendor.trim(), invoice_number: invoice.invoice_number.trim() || null, account_number: invoice.account_number.trim() || null, description: invoice.description.trim(), category: invoice.category.trim() || "Software", invoice_date: invoice.invoice_date || null, due_date: invoice.due_date, amount: Number(invoice.amount), paid_at: invoice.status === "paid" ? (isLoadTrekVendor(invoice.vendor) ? invoice.invoice_date || null : invoice.paid_at || today()) : null, notes: invoice.notes.trim() || null, updated_at: new Date().toISOString() }; });
+    const payload = pdfDrafts.map(({ draft }) => { const invoice = applyLoadTrekDefaults(draft); return { ...invoice, vendor: invoice.vendor.trim(), invoice_number: invoice.invoice_number.trim() || null, account_number: invoice.account_number.trim() || null, samsara_contract_ref: invoice.samsara_contract_ref || null, description: invoice.description.trim(), category: invoice.category.trim() || "Software", invoice_date: invoice.invoice_date || null, due_date: invoice.due_date, amount: Number(invoice.amount), paid_at: invoice.status === "paid" ? (isLoadTrekVendor(invoice.vendor) ? invoice.invoice_date || null : invoice.paid_at || today()) : null, notes: invoice.notes.trim() || null, updated_at: new Date().toISOString() }; });
     const { error: saveError } = await supabase.from("tech_invoices").insert(payload);
     if (saveError) {
       setError(saveError.message);
@@ -389,7 +412,7 @@ export default function TechInvoiceTracker() {
   }
   function startEdit(invoice: Invoice) {
     setEditing(invoice.id);
-    setDraft({ vendor: invoice.vendor, invoice_number: invoice.invoice_number || "", account_number: invoice.account_number || "", billing_frequency: invoice.billing_frequency || "one_time", reminder_days_before: invoice.reminder_days_before ?? 30, description: invoice.description, category: invoice.category || "Other", invoice_date: invoice.invoice_date || "", due_date: invoice.due_date, amount: Number(invoice.amount), status: invoice.status === "paid" ? "paid" : "open", paid_at: invoice.paid_at || "", notes: invoice.notes || "" });
+    setDraft({ vendor: invoice.vendor, invoice_number: invoice.invoice_number || "", account_number: invoice.account_number || "", samsara_contract_ref: invoice.samsara_contract_ref || "", billing_frequency: invoice.billing_frequency || "one_time", reminder_days_before: invoice.reminder_days_before ?? 30, description: invoice.description, category: invoice.category || "Other", invoice_date: invoice.invoice_date || "", due_date: invoice.due_date, amount: Number(invoice.amount), status: invoice.status === "paid" ? "paid" : "open", paid_at: invoice.paid_at || "", notes: invoice.notes || "" });
     setError("");
     setShowForm(true);
   }
@@ -399,7 +422,7 @@ export default function TechInvoiceTracker() {
     setError("");
     setNotice("");
     const invoice = editing ? draft : applyLoadTrekDefaults(draft);
-    const payload = { ...invoice, vendor: editing ? invoice.vendor.trim() : normalizeInvoiceVendor(invoice.vendor), invoice_number: invoice.invoice_number.trim() || null, account_number: invoice.account_number.trim() || null, description: invoice.description.trim(), category: invoice.category.trim() || "Software", invoice_date: invoice.invoice_date || null, due_date: invoice.due_date, amount: Number(invoice.amount), paid_at: invoice.status === "paid" ? (!editing && isLoadTrekVendor(invoice.vendor) ? invoice.invoice_date || null : invoice.paid_at) : null, notes: invoice.notes.trim() || null, updated_at: new Date().toISOString() };
+    const payload = { ...invoice, vendor: editing ? invoice.vendor.trim() : normalizeInvoiceVendor(invoice.vendor), invoice_number: invoice.invoice_number.trim() || null, account_number: invoice.account_number.trim() || null, samsara_contract_ref: invoice.samsara_contract_ref || null, description: invoice.description.trim(), category: invoice.category.trim() || "Software", invoice_date: invoice.invoice_date || null, due_date: invoice.due_date, amount: Number(invoice.amount), paid_at: invoice.status === "paid" ? (!editing && isLoadTrekVendor(invoice.vendor) ? invoice.invoice_date || null : invoice.paid_at) : null, notes: invoice.notes.trim() || null, updated_at: new Date().toISOString() };
     const result = editing ? await supabase.from("tech_invoices").update(payload).eq("id", editing) : await supabase.from("tech_invoices").insert(payload);
     if (result.error) {
       setError(result.error.message);
@@ -426,8 +449,14 @@ export default function TechInvoiceTracker() {
     ? "The invoice table is not set up yet. Run supabase/tech_invoice_tracker.sql in the Supabase SQL Editor, then reload this page."
     : "";
 
+  const viewTabs = <div className="invoice-actions"><div className="invoice-import-actions"><button type="button" className={view==="invoices"?"primary-link":"secondary-link"} onClick={()=>setView("invoices")}>Tech invoices</button><button type="button" className={view==="renewals"?"primary-link":"secondary-link"} onClick={()=>setView("renewals")}>Yearly renewals{yearlyRenewals.length?" ("+yearlyRenewals.length+")":""}</button><button type="button" className={view==="samsara"?"primary-link":"secondary-link"} onClick={()=>setView("samsara")}>Samsara renewals{upcomingRenewals.length ? " ("+upcomingRenewals.length+")" : ""}</button></div></div>;
+  if(view==="renewals") return <>{viewTabs}<TechRenewalComparison invoices={invoices} today={today()}/></>;
+  if(view==="samsara") return <>{viewTabs}<SamsaraRenewals contracts={contracts} onChanged={loadSamsara} loadError={samsaraError}/></>;
   return (
     <section className="invoice-tracker">
+      {viewTabs}
+      {yearlyRenewals.length>0&&<section className="invoice-reminders"><h2>Yearly renewals coming up</h2><ul className="invoice-reminder-list">{yearlyRenewals.map(a=><li key={a.invoice.id}><div><strong>{a.invoice.vendor}</strong><span>{a.invoice.description} · {a.estimated?"Projected anniversary":"Recorded due date"}</span></div><div><strong>{dateLabel(a.date)}</strong><span>{money.format(Number(a.invoice.amount))}</span></div><button type="button" className="text-button" onClick={()=>setView("renewals")}>Compare</button></li>)}</ul></section>}
+      {upcomingRenewals.length>0&&<section className="invoice-reminders"><h2>Samsara renewal reminders</h2><ul className="invoice-reminder-list">{upcomingRenewals.map(c=><li key={c.order_ref}><div><strong>{c.label}</strong><span>{dateLabel(c.renews_on)} · {c.date_confirmed?"Confirmed date":"Estimate; verify"}</span></div><button type="button" className="text-button" onClick={()=>setView("samsara")}>View renewal</button></li>)}</ul></section>}
       <div className="invoice-actions"><p>Enter invoices as they arrive, then mark them paid when they clear.</p><div className="invoice-import-actions"><input ref={pdfInputRef} className="sr-only" type="file" accept="application/pdf,.pdf" multiple onChange={importInvoicePdfs} /><button type="button" className="secondary-link" disabled={readingPdf} onClick={() => pdfInputRef.current?.click()}>{readingPdf ? "Reading PDFs…" : "Upload invoice PDFs"}</button><button type="button" className="primary-link" onClick={startNew}>＋ Add invoice</button></div></div>
       {error && <div className="alert alert-error" role="alert">{sqlMessage || error}</div>}
       {notice && <div className="invoice-notice" role="status">{notice}</div>}
@@ -439,6 +468,7 @@ export default function TechInvoiceTracker() {
           <label>Vendor<input required maxLength={120} value={draft.vendor} onChange={(e) => setDraft(editing ? { ...draft, vendor: e.target.value } : applyLoadTrekDefaults({ ...draft, vendor: e.target.value }))} placeholder="e.g. Internet provider" /></label>
           <label>Invoice number <span className="optional">(optional)</span><input maxLength={80} value={draft.invoice_number} onChange={(e) => setDraft({ ...draft, invoice_number: e.target.value })} /></label>
           <label>Account number <span className="optional">(optional)</span><input maxLength={80} value={draft.account_number} onChange={(e) => setDraft({ ...draft, account_number: e.target.value })} /></label>
+          {(isSamsara(draft.vendor)||draft.samsara_contract_ref)&&<label>Related Samsara contract<select value={draft.samsara_contract_ref} onChange={e=>setDraft({...draft,samsara_contract_ref:e.target.value,billing_frequency:e.target.value?"one_time":draft.billing_frequency})}><option value="">Not matched — estimate will be withheld</option>{contracts.map(c=><option key={c.order_ref} value={c.order_ref}>{c.label} ({c.order_ref})</option>)}</select></label>}
           <label>Description<input required maxLength={180} value={draft.description} onChange={(e) => setDraft({ ...draft, description: e.target.value })} placeholder="Service, equipment, or subscription" /></label>
           <label>Billing frequency<select value={draft.billing_frequency} onChange={(e) => setDraft({ ...draft, billing_frequency: e.target.value as BillingFrequency })}><option value="one_time">One-time</option><option value="monthly">Monthly</option><option value="biweekly">Biweekly (every 2 weeks)</option><option value="yearly">Yearly</option></select></label>
           <label>Remind me<select value={draft.reminder_days_before} onChange={(e) => setDraft({ ...draft, reminder_days_before: Number(e.target.value) })}><option value={0}>Off</option><option value={7}>7 days before</option><option value={14}>14 days before</option><option value={30}>30 days before</option><option value={60}>60 days before</option></select></label>
@@ -466,6 +496,7 @@ export default function TechInvoiceTracker() {
             <label>Vendor<input required maxLength={120} value={item.draft.vendor} onChange={(e) => updatePdfDraft(item.id, { vendor: e.target.value })} placeholder="e.g. LoadTrek" /></label>
             <label>Invoice number <span className="optional">(optional)</span><input maxLength={80} value={item.draft.invoice_number} onChange={(e) => updatePdfDraft(item.id, { invoice_number: e.target.value })} /></label>
             <label>Account number <span className="optional">(optional)</span><input maxLength={80} value={item.draft.account_number} onChange={(e) => updatePdfDraft(item.id, { account_number: e.target.value })} /></label>
+            {(isSamsara(item.draft.vendor)||item.draft.samsara_contract_ref)&&<label>Related Samsara contract<select value={item.draft.samsara_contract_ref} onChange={e=>updatePdfDraft(item.id,{samsara_contract_ref:e.target.value,billing_frequency:e.target.value?"one_time":item.draft.billing_frequency})}><option value="">Not matched — estimate will be withheld</option>{contracts.map(c=><option key={c.order_ref} value={c.order_ref}>{c.label} ({c.order_ref})</option>)}</select></label>}
             <label>Description<input required maxLength={180} value={item.draft.description} onChange={(e) => updatePdfDraft(item.id, { description: e.target.value })} placeholder="Service, equipment, or subscription" /></label>
             <label>Billing frequency<select value={item.draft.billing_frequency} onChange={(e) => updatePdfDraft(item.id, { billing_frequency: e.target.value as BillingFrequency })}><option value="one_time">One-time</option><option value="monthly">Monthly</option><option value="biweekly">Biweekly (every 2 weeks)</option><option value="yearly">Yearly</option></select></label>
             <label>Remind me<select value={item.draft.reminder_days_before} onChange={(e) => updatePdfDraft(item.id, { reminder_days_before: Number(e.target.value) })}><option value={0}>Off</option><option value={7}>7 days before</option><option value={14}>14 days before</option><option value={30}>30 days before</option><option value={60}>60 days before</option></select></label>
@@ -499,6 +530,10 @@ export default function TechInvoiceTracker() {
         <article><span>Due in the next 60 days</span><strong>{money.format(summary.nextSixtyAmount)}</strong><small>{summary.nextSixtyCount} upcoming bills, including the first 30 days</small></article>
       </div>
 
+      <section className="invoice-breakdown" aria-label="Combined technology cost estimate">
+        <h2>Tech cost estimate including Samsara</h2>
+        {yearFilter==="all"?<p>Select a year in the invoice filter to see the combined estimate.</p>:samsaraLoading||loading?<p>Loading estimate…</p>:samsaraError||!tableReady?<p role="alert">Combined estimate unavailable until invoice and contract data load.</p>:<><div className="invoice-metrics"><article><span>Recorded tech invoices · {yearFilter}</span><strong>{money.format(recordedYear)}</strong><small>Paid and open only</small></article><article><span>Unmatched quoted Samsara charges</span><strong>{samsaraEstimate?.unmatched?"Review needed":money.format(samsaraEstimate?.estimate??0)}</strong><small>Included contracts only; quoted tax-inclusive estimates, not payments</small></article><article><span>Combined estimated tech costs · {yearFilter}</span><strong>{samsaraEstimate?.unmatched?"Review needed":money.format(recordedYear+(samsaraEstimate?.estimate??0))}</strong><small>Recorded invoices plus unbilled contract estimates</small></article></div><p>{samsaraEstimate?.unmatched? "Match unlinked Samsara invoices to their contract and invoice month before combining totals.": "A linked Samsara invoice replaces the estimated charge for its invoice month. Review/pending contracts and missing prices are excluded, so the combined total may be incomplete. Estimated billing periods use the contract term, not payment due dates."} <button type="button" className="text-button" onClick={()=>setView("samsara")}>Review Samsara contracts</button></p></>}
+      </section>
       <section className="invoice-breakdown" aria-labelledby="invoice-breakdown-title">
         <div className="invoice-breakdown-heading">
           <div><p className="eyebrow">Spending breakdown · {yearFilter === "all" ? "All years" : yearFilter}</p><h2 id="invoice-breakdown-title">Costs by {breakdownBy === "vendor" ? "vendor" : "category"}</h2></div>
