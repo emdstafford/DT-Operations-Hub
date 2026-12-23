@@ -2,6 +2,10 @@
 
 import { ChangeEvent, FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { supabase } from "@/lib/supabase";
+import "./tech-invoice-workspace.css";
+import SamsaraRenewals from "@/components/SamsaraRenewals";
+import TechRenewalComparison, { annualInvoiceRenewals } from "@/components/TechRenewalComparison";
+import { estimatedYearCosts, isSamsara, renewalAlerts, type SamsaraContract } from "@/lib/samsara-renewals";
 
 type InvoiceStatus = "open" | "paid" | "void";
 type BillingFrequency = "one_time" | "monthly" | "biweekly" | "yearly";
@@ -11,6 +15,7 @@ type Invoice = {
   vendor: string;
   invoice_number: string | null;
   account_number: string | null;
+  samsara_contract_ref: string | null;
   billing_frequency: BillingFrequency;
   reminder_days_before: number;
   description: string;
@@ -27,6 +32,7 @@ type InvoiceDraft = {
   vendor: string;
   invoice_number: string;
   account_number: string;
+  samsara_contract_ref: string;
   billing_frequency: BillingFrequency;
   reminder_days_before: number;
   description: string;
@@ -47,7 +53,7 @@ type InvoicePdfDraft = {
 
 const invoiceCategories = ["Software", "Equipment", "Internet", "Phones", "IT support", "Other"];
 const billingFrequencyLabels: Record<BillingFrequency, string> = { one_time: "One-time", monthly: "Monthly", biweekly: "Biweekly", yearly: "Yearly" };
-const emptyDraft: InvoiceDraft = { vendor: "", invoice_number: "", account_number: "", billing_frequency: "one_time", reminder_days_before: 0, description: "", category: "Software", invoice_date: "", due_date: "", amount: 0, status: "open", paid_at: "", notes: "" };
+const emptyDraft: InvoiceDraft = { vendor: "", invoice_number: "", account_number: "", samsara_contract_ref: "", billing_frequency: "one_time", reminder_days_before: 0, description: "", category: "Software", invoice_date: "", due_date: "", amount: 0, status: "open", paid_at: "", notes: "" };
 function normalizeInvoiceVendor(value: string) {
   const vendor = value.trim().replace(/\s+/g, " ");
   return vendor.toLocaleLowerCase() === "north american dispatch systems llc" ? "LoadTrek" : vendor;
@@ -162,6 +168,18 @@ function missingInvoiceFields(draft: InvoiceDraft) {
 }
 
 export default function TechInvoiceTracker() {
+  const [view, setView] = useState<"invoices" | "renewals" | "samsara">("invoices");
+  const [contracts, setContracts] = useState<SamsaraContract[]>([]);
+  const [samsaraError, setSamsaraError] = useState("");
+  const [samsaraLoading, setSamsaraLoading] = useState(true);
+  const loadSamsara = useCallback(async () => {
+    setSamsaraLoading(true);
+    const { data, error } = await supabase.from("tech_samsara_contracts").select("*").order("issued_on", {ascending:false});
+    setContracts(error ? [] : (data || []) as SamsaraContract[]);
+    setSamsaraError(error?.message || "");
+    setSamsaraLoading(false);
+  }, []);
+  useEffect(() => { void loadSamsara(); }, [loadSamsara]);
   const [invoices, setInvoices] = useState<Invoice[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -186,7 +204,7 @@ export default function TechInvoiceTracker() {
 
   const loadInvoices = useCallback(async () => {
     setLoading(true);
-    const { data, error: loadError } = await supabase.from("tech_invoices").select("id, vendor, invoice_number, account_number, billing_frequency, reminder_days_before, description, category, invoice_date, due_date, amount, status, paid_at, notes, created_at").order("due_date", { ascending: true });
+    const { data, error: loadError } = await supabase.from("tech_invoices").select("id, vendor, invoice_number, account_number, samsara_contract_ref, billing_frequency, reminder_days_before, description, category, invoice_date, due_date, amount, status, paid_at, notes, created_at").order("due_date", { ascending: true });
     if (loadError) {
       setTableReady(false);
       setError(loadError.message);
@@ -209,8 +227,9 @@ export default function TechInvoiceTracker() {
       if (invoice.paid_at) years.add(Number(invoice.paid_at.slice(0, 4)));
       if (invoice.due_date) years.add(Number(invoice.due_date.slice(0, 4)));
     });
+    contracts.forEach(c=>{ if(c.starts_on) years.add(Number(c.starts_on.slice(0,4))); if(c.renews_on) years.add(Number(c.renews_on.slice(0,4))); });
     return [...years].sort((a, b) => b - a);
-  }, [invoices]);
+  }, [invoices, contracts]);
 
   const summary = useMemo(() => {
     const selectedYear = yearFilter === "all" ? null : Number(yearFilter);
@@ -233,6 +252,10 @@ export default function TechInvoiceTracker() {
     };
   }, [activeInvoices, paidInvoices, yearFilter]);
 
+  const samsaraEstimate = useMemo(() => estimatedYearCosts(contracts, activeInvoices, yearFilter), [contracts, activeInvoices, yearFilter]);
+  const recordedYear = summary.spent + activeInvoices.filter(i=>i.status==="open" && (yearFilter==="all"||i.due_date.startsWith(yearFilter))).reduce((sum,i)=>sum+Number(i.amount||0),0);
+  const upcomingRenewals = renewalAlerts(contracts);
+  const yearlyRenewals = annualInvoiceRenewals(activeInvoices, today());
   const billingReminders = useMemo(() => activeInvoices.flatMap((invoice) => {
     if (!invoice.reminder_days_before) return [];
     return upcomingBillDates(invoice, invoice.reminder_days_before).map((dueDate) => ({
@@ -348,6 +371,7 @@ export default function TechInvoiceTracker() {
           }
           const text = pageTexts.join("\n");
           if (!text.trim()) throw new Error("No selectable text found. Enter the invoice details below or remove this file.");
+          if (/\bquote\s*#\s*:?\s*Q-/i.test(text) && /\blicense term\b/i.test(text)) throw new Error("This is an order or renewal quote, not a payable invoice. Enter it in Samsara contracts instead.");
           const extracted = extractInvoiceFields(text);
           item.draft = applyLoadTrekDefaults({ ...emptyDraft, ...extracted, category: "Software", invoice_date: extracted.invoice_date || "" });
         } catch (pdfError) {
@@ -374,7 +398,7 @@ export default function TechInvoiceTracker() {
     setSaving(true);
     setError("");
     setNotice("");
-    const payload = pdfDrafts.map(({ draft }) => { const invoice = applyLoadTrekDefaults(draft); return { ...invoice, vendor: invoice.vendor.trim(), invoice_number: invoice.invoice_number.trim() || null, account_number: invoice.account_number.trim() || null, description: invoice.description.trim(), category: invoice.category.trim() || "Software", invoice_date: invoice.invoice_date || null, due_date: invoice.due_date, amount: Number(invoice.amount), paid_at: invoice.status === "paid" ? (isLoadTrekVendor(invoice.vendor) ? invoice.invoice_date || null : invoice.paid_at || today()) : null, notes: invoice.notes.trim() || null, updated_at: new Date().toISOString() }; });
+    const payload = pdfDrafts.map(({ draft }) => { const invoice = applyLoadTrekDefaults(draft); return { ...invoice, vendor: invoice.vendor.trim(), invoice_number: invoice.invoice_number.trim() || null, account_number: invoice.account_number.trim() || null, samsara_contract_ref: invoice.samsara_contract_ref || null, description: invoice.description.trim(), category: invoice.category.trim() || "Software", invoice_date: invoice.invoice_date || null, due_date: invoice.due_date, amount: Number(invoice.amount), paid_at: invoice.status === "paid" ? (isLoadTrekVendor(invoice.vendor) ? invoice.invoice_date || null : invoice.paid_at || today()) : null, notes: invoice.notes.trim() || null, updated_at: new Date().toISOString() }; });
     const { error: saveError } = await supabase.from("tech_invoices").insert(payload);
     if (saveError) {
       setError(saveError.message);
@@ -389,7 +413,7 @@ export default function TechInvoiceTracker() {
   }
   function startEdit(invoice: Invoice) {
     setEditing(invoice.id);
-    setDraft({ vendor: invoice.vendor, invoice_number: invoice.invoice_number || "", account_number: invoice.account_number || "", billing_frequency: invoice.billing_frequency || "one_time", reminder_days_before: invoice.reminder_days_before ?? 30, description: invoice.description, category: invoice.category || "Other", invoice_date: invoice.invoice_date || "", due_date: invoice.due_date, amount: Number(invoice.amount), status: invoice.status === "paid" ? "paid" : "open", paid_at: invoice.paid_at || "", notes: invoice.notes || "" });
+    setDraft({ vendor: invoice.vendor, invoice_number: invoice.invoice_number || "", account_number: invoice.account_number || "", samsara_contract_ref: invoice.samsara_contract_ref || "", billing_frequency: invoice.billing_frequency || "one_time", reminder_days_before: invoice.reminder_days_before ?? 30, description: invoice.description, category: invoice.category || "Other", invoice_date: invoice.invoice_date || "", due_date: invoice.due_date, amount: Number(invoice.amount), status: invoice.status === "paid" ? "paid" : "open", paid_at: invoice.paid_at || "", notes: invoice.notes || "" });
     setError("");
     setShowForm(true);
   }
@@ -399,7 +423,7 @@ export default function TechInvoiceTracker() {
     setError("");
     setNotice("");
     const invoice = editing ? draft : applyLoadTrekDefaults(draft);
-    const payload = { ...invoice, vendor: editing ? invoice.vendor.trim() : normalizeInvoiceVendor(invoice.vendor), invoice_number: invoice.invoice_number.trim() || null, account_number: invoice.account_number.trim() || null, description: invoice.description.trim(), category: invoice.category.trim() || "Software", invoice_date: invoice.invoice_date || null, due_date: invoice.due_date, amount: Number(invoice.amount), paid_at: invoice.status === "paid" ? (!editing && isLoadTrekVendor(invoice.vendor) ? invoice.invoice_date || null : invoice.paid_at) : null, notes: invoice.notes.trim() || null, updated_at: new Date().toISOString() };
+    const payload = { ...invoice, vendor: editing ? invoice.vendor.trim() : normalizeInvoiceVendor(invoice.vendor), invoice_number: invoice.invoice_number.trim() || null, account_number: invoice.account_number.trim() || null, samsara_contract_ref: invoice.samsara_contract_ref || null, description: invoice.description.trim(), category: invoice.category.trim() || "Software", invoice_date: invoice.invoice_date || null, due_date: invoice.due_date, amount: Number(invoice.amount), paid_at: invoice.status === "paid" ? (!editing && isLoadTrekVendor(invoice.vendor) ? invoice.invoice_date || null : invoice.paid_at) : null, notes: invoice.notes.trim() || null, updated_at: new Date().toISOString() };
     const result = editing ? await supabase.from("tech_invoices").update(payload).eq("id", editing) : await supabase.from("tech_invoices").insert(payload);
     if (result.error) {
       setError(result.error.message);
@@ -426,8 +450,14 @@ export default function TechInvoiceTracker() {
     ? "The invoice table is not set up yet. Run supabase/tech_invoice_tracker.sql in the Supabase SQL Editor, then reload this page."
     : "";
 
+  const viewTabs = <div className="invoice-actions"><div className="invoice-import-actions"><button type="button" className={view==="invoices"?"primary-link":"secondary-link"} onClick={()=>setView("invoices")}>Tech invoices</button><button type="button" className={view==="renewals"?"primary-link":"secondary-link"} onClick={()=>setView("renewals")}>Yearly renewals{yearlyRenewals.length?" ("+yearlyRenewals.length+")":""}</button><button type="button" className={view==="samsara"?"primary-link":"secondary-link"} onClick={()=>setView("samsara")}>Samsara renewals{upcomingRenewals.length ? " ("+upcomingRenewals.length+")" : ""}</button></div></div>;
+  if(view==="renewals") return <div className="tech-invoice-workspace">{viewTabs}<TechRenewalComparison invoices={invoices} today={today()}/></div>;
+  if(view==="samsara") return <div className="tech-invoice-workspace">{viewTabs}<SamsaraRenewals contracts={contracts} onChanged={loadSamsara} loadError={samsaraError}/></div>;
   return (
-    <section className="invoice-tracker">
+    <div className="tech-invoice-workspace"><section className="invoice-tracker">
+      {viewTabs}
+      {yearlyRenewals.length>0&&<section className="invoice-reminders"><h2>Yearly renewals coming up</h2><ul className="invoice-reminder-list">{yearlyRenewals.map(a=><li key={a.invoice.id}><div><strong>{a.invoice.vendor}</strong><span>{a.invoice.description} · {a.estimated?"Projected anniversary":"Recorded due date"}</span></div><div><strong>{dateLabel(a.date)}</strong><span>{money.format(Number(a.invoice.amount))}</span></div><button type="button" className="text-button" onClick={()=>setView("renewals")}>Compare</button></li>)}</ul></section>}
+      {upcomingRenewals.length>0&&<section className="invoice-reminders"><h2>Samsara renewal reminders</h2><ul className="invoice-reminder-list">{upcomingRenewals.map(c=><li key={c.order_ref}><div><strong>{c.label}</strong><span>{dateLabel(c.renews_on)} · {c.date_confirmed?"Confirmed date":"Estimate; verify"}</span></div><button type="button" className="text-button" onClick={()=>setView("samsara")}>View renewal</button></li>)}</ul></section>}
       <div className="invoice-actions"><p>Enter invoices as they arrive, then mark them paid when they clear.</p><div className="invoice-import-actions"><input ref={pdfInputRef} className="sr-only" type="file" accept="application/pdf,.pdf" multiple onChange={importInvoicePdfs} /><button type="button" className="secondary-link" disabled={readingPdf} onClick={() => pdfInputRef.current?.click()}>{readingPdf ? "Reading PDFs…" : "Upload invoice PDFs"}</button><button type="button" className="primary-link" onClick={startNew}>＋ Add invoice</button></div></div>
       {error && <div className="alert alert-error" role="alert">{sqlMessage || error}</div>}
       {notice && <div className="invoice-notice" role="status">{notice}</div>}
@@ -439,6 +469,7 @@ export default function TechInvoiceTracker() {
           <label>Vendor<input required maxLength={120} value={draft.vendor} onChange={(e) => setDraft(editing ? { ...draft, vendor: e.target.value } : applyLoadTrekDefaults({ ...draft, vendor: e.target.value }))} placeholder="e.g. Internet provider" /></label>
           <label>Invoice number <span className="optional">(optional)</span><input maxLength={80} value={draft.invoice_number} onChange={(e) => setDraft({ ...draft, invoice_number: e.target.value })} /></label>
           <label>Account number <span className="optional">(optional)</span><input maxLength={80} value={draft.account_number} onChange={(e) => setDraft({ ...draft, account_number: e.target.value })} /></label>
+          {(isSamsara(draft.vendor)||draft.samsara_contract_ref)&&<label>Related Samsara contract<select value={draft.samsara_contract_ref} onChange={e=>setDraft({...draft,samsara_contract_ref:e.target.value,billing_frequency:e.target.value?"one_time":draft.billing_frequency})}><option value="">Not matched — estimate will be withheld</option>{contracts.map(c=><option key={c.order_ref} value={c.order_ref}>{c.label} ({c.order_ref})</option>)}</select></label>}
           <label>Description<input required maxLength={180} value={draft.description} onChange={(e) => setDraft({ ...draft, description: e.target.value })} placeholder="Service, equipment, or subscription" /></label>
           <label>Billing frequency<select value={draft.billing_frequency} onChange={(e) => setDraft({ ...draft, billing_frequency: e.target.value as BillingFrequency })}><option value="one_time">One-time</option><option value="monthly">Monthly</option><option value="biweekly">Biweekly (every 2 weeks)</option><option value="yearly">Yearly</option></select></label>
           <label>Remind me<select value={draft.reminder_days_before} onChange={(e) => setDraft({ ...draft, reminder_days_before: Number(e.target.value) })}><option value={0}>Off</option><option value={7}>7 days before</option><option value={14}>14 days before</option><option value={30}>30 days before</option><option value={60}>60 days before</option></select></label>
@@ -466,6 +497,7 @@ export default function TechInvoiceTracker() {
             <label>Vendor<input required maxLength={120} value={item.draft.vendor} onChange={(e) => updatePdfDraft(item.id, { vendor: e.target.value })} placeholder="e.g. LoadTrek" /></label>
             <label>Invoice number <span className="optional">(optional)</span><input maxLength={80} value={item.draft.invoice_number} onChange={(e) => updatePdfDraft(item.id, { invoice_number: e.target.value })} /></label>
             <label>Account number <span className="optional">(optional)</span><input maxLength={80} value={item.draft.account_number} onChange={(e) => updatePdfDraft(item.id, { account_number: e.target.value })} /></label>
+            {(isSamsara(item.draft.vendor)||item.draft.samsara_contract_ref)&&<label>Related Samsara contract<select value={item.draft.samsara_contract_ref} onChange={e=>updatePdfDraft(item.id,{samsara_contract_ref:e.target.value,billing_frequency:e.target.value?"one_time":item.draft.billing_frequency})}><option value="">Not matched — estimate will be withheld</option>{contracts.map(c=><option key={c.order_ref} value={c.order_ref}>{c.label} ({c.order_ref})</option>)}</select></label>}
             <label>Description<input required maxLength={180} value={item.draft.description} onChange={(e) => updatePdfDraft(item.id, { description: e.target.value })} placeholder="Service, equipment, or subscription" /></label>
             <label>Billing frequency<select value={item.draft.billing_frequency} onChange={(e) => updatePdfDraft(item.id, { billing_frequency: e.target.value as BillingFrequency })}><option value="one_time">One-time</option><option value="monthly">Monthly</option><option value="biweekly">Biweekly (every 2 weeks)</option><option value="yearly">Yearly</option></select></label>
             <label>Remind me<select value={item.draft.reminder_days_before} onChange={(e) => updatePdfDraft(item.id, { reminder_days_before: Number(e.target.value) })}><option value={0}>Off</option><option value={7}>7 days before</option><option value={14}>14 days before</option><option value={30}>30 days before</option><option value={60}>60 days before</option></select></label>
@@ -499,6 +531,10 @@ export default function TechInvoiceTracker() {
         <article><span>Due in the next 60 days</span><strong>{money.format(summary.nextSixtyAmount)}</strong><small>{summary.nextSixtyCount} upcoming bills, including the first 30 days</small></article>
       </div>
 
+      <section className="invoice-breakdown" aria-label="Combined technology cost estimate">
+        <h2>Tech cost estimate including Samsara</h2>
+        {yearFilter==="all"?<p>Select a year in the invoice filter to see the combined estimate.</p>:samsaraLoading||loading?<p>Loading estimate…</p>:samsaraError||!tableReady?<p role="alert">Combined estimate unavailable until invoice and contract data load.</p>:<><div className="invoice-metrics"><article><span>Recorded tech invoices · {yearFilter}</span><strong>{money.format(recordedYear)}</strong><small>Paid and open only</small></article><article><span>Unmatched quoted Samsara charges</span><strong>{samsaraEstimate?.unmatched?"Review needed":money.format(samsaraEstimate?.estimate??0)}</strong><small>Included contracts only; quoted tax-inclusive estimates, not payments</small></article><article><span>Combined estimated tech costs · {yearFilter}</span><strong>{samsaraEstimate?.unmatched?"Review needed":money.format(recordedYear+(samsaraEstimate?.estimate??0))}</strong><small>Recorded invoices plus unbilled contract estimates</small></article></div><p>{samsaraEstimate?.unmatched? "Match unlinked Samsara invoices to their contract and invoice month before combining totals.": "A linked Samsara invoice replaces the estimated charge for its invoice month. Review/pending contracts and missing prices are excluded, so the combined total may be incomplete. Estimated billing periods use the contract term, not payment due dates."} <button type="button" className="text-button" onClick={()=>setView("samsara")}>Review Samsara contracts</button></p></>}
+      </section>
       <section className="invoice-breakdown" aria-labelledby="invoice-breakdown-title">
         <div className="invoice-breakdown-heading">
           <div><p className="eyebrow">Spending breakdown · {yearFilter === "all" ? "All years" : yearFilter}</p><h2 id="invoice-breakdown-title">Costs by {breakdownBy === "vendor" ? "vendor" : "category"}</h2></div>
@@ -553,25 +589,6 @@ export default function TechInvoiceTracker() {
           </table>
         )}
       </div>
-      <style jsx>{styles}</style>
-    </section>
+    </section></div>
   );
 }
-
-const styles = [
-  ".invoice-tracker{display:grid;gap:18px}",
-  ".invoice-actions{display:flex;justify-content:space-between;align-items:center;gap:16px}.invoice-actions p{color:#627283;margin:0}",
-  ".invoice-import-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.secondary-link{min-height:42px;padding:9px 13px;border:1px solid #b9c8d6;border-radius:7px;background:#fff;color:#244969;font:inherit;font-size:.84rem;font-weight:800;cursor:pointer}.secondary-link:hover{background:#eff4f8}.secondary-link:disabled{opacity:.6;cursor:wait}",
-  ".invoice-metrics{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:12px}.invoice-metrics article{display:grid;gap:7px;padding:17px;border:1px solid #dce3ea;border-radius:11px;background:white;box-shadow:0 5px 18px #142d4608}.invoice-metrics article span{font-size:.74rem;font-weight:800;letter-spacing:.045em;text-transform:uppercase;color:#647487}.invoice-metrics article strong{font-size:1.45rem;color:#123a60;letter-spacing:-.03em}.invoice-metrics article small{font-size:.74rem;color:#728090;line-height:1.35}.invoice-metrics article.is-overdue{border-color:#e6c5c8;background:#fffafa}.invoice-metrics article.is-overdue strong{color:#9b343c}",
-  ".invoice-notice{padding:12px 15px;border-radius:8px;background:#e8f3ec;color:#225c39;font-weight:700}",
-  ".invoice-reminders{display:grid;gap:12px;padding:18px;border:1px solid #d6e2eb;border-radius:11px;background:#f8fbfd}.invoice-reminders h2{margin:3px 0;color:#0b3158;font-size:1.2rem}.invoice-reminders p:not(.eyebrow){margin:5px 0 0;color:#6e7d8b;font-size:.82rem}.invoice-reminder-list{display:grid;gap:8px;margin:0;padding:0;list-style:none}.invoice-reminder-list li{display:flex;justify-content:space-between;gap:16px;padding:11px 12px;border:1px solid #dce3ea;border-radius:8px;background:#fff}.invoice-reminder-list li div{display:grid;gap:3px}.invoice-reminder-list li div:last-child{text-align:right}.invoice-reminder-list strong{color:#173b62;font-size:.86rem}.invoice-reminder-list span{color:#718090;font-size:.76rem;line-height:1.35}@media(max-width:600px){.invoice-reminder-list li{align-items:flex-start;flex-direction:column}.invoice-reminder-list li div:last-child{text-align:left}}.invoice-form{padding:22px;border:1px solid #d7e0e8;border-radius:12px;background:white;box-shadow:0 8px 26px #142d460a}.invoice-form-heading,.invoice-form-footer{display:flex;align-items:center;justify-content:space-between;gap:14px}.invoice-form-heading{margin-bottom:18px}.invoice-form-heading h2,.invoice-list-heading h2{margin:3px 0;color:#0b3158;font-size:1.35rem}",
-  ".invoice-batch{display:grid;gap:14px;padding:20px;border:1px solid #c9d8e4;border-radius:12px;background:#f8fbfd}.invoice-batch-heading,.invoice-batch-actions,.invoice-batch-card-heading,.invoice-batch-footer{display:flex;align-items:center;justify-content:space-between;gap:14px}.invoice-batch-heading h2{margin:3px 0;color:#0b3158;font-size:1.3rem}.invoice-batch-heading p:not(.eyebrow){margin:5px 0 0;color:#6e7d8b;font-size:.84rem}.invoice-batch-actions{flex-wrap:wrap}.invoice-batch-list{display:grid;gap:12px}.invoice-batch-card{display:grid;gap:13px;padding:16px;border:1px solid #dce3ea;border-radius:10px;background:#fff}.invoice-batch-card.has-missing-fields{border-color:#e3bf7b;background:#fffefa}.invoice-batch-card-heading>div{display:grid;gap:3px;min-width:0}.invoice-batch-card-heading strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#243b52;font-size:.9rem}.invoice-batch-count{color:#758494;font-size:.72rem;font-weight:800;letter-spacing:.04em;text-transform:uppercase}.invoice-batch-issue{margin:0;padding:9px 11px;border-radius:7px;background:#fff5e8;color:#76521c;font-size:.8rem}.invoice-batch-missing{margin:0;padding:8px 10px;border-radius:7px;background:#fff0d7;color:#76521c;font-size:.78rem;font-weight:800}.invoice-batch-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}.invoice-batch-grid label{display:grid;gap:5px;color:#34495e;font-size:.8rem;font-weight:700}.invoice-batch-grid input,.invoice-batch-grid select,.invoice-batch-grid textarea{width:100%;min-height:40px;border:1px solid #bdc9d4;border-radius:7px;background:#fff;padding:8px 10px;color:#172b3f;font:inherit}.invoice-batch-grid textarea{resize:vertical}.invoice-batch-notes{grid-column:span 2}.invoice-batch-footer{padding-top:12px;border-top:1px solid #dce3ea}.invoice-batch-footer span{color:#6e7d8b;font-size:.8rem}.invoice-batch-footer button:disabled{opacity:.55;cursor:wait}",
-  ".invoice-breakdown{display:grid;gap:10px;padding:18px;border:1px solid #dce3ea;border-radius:11px;background:white}.invoice-breakdown-heading{display:flex;justify-content:space-between;align-items:end;gap:16px}.invoice-breakdown-heading h2{margin:3px 0;color:#0b3158;font-size:1.25rem}.invoice-breakdown-heading label{display:flex;align-items:center;gap:8px;color:#5d6d7c;font-size:.8rem;font-weight:700}.invoice-breakdown-heading select{min-height:38px;border:1px solid #bdc9d4;border-radius:7px;padding:7px 10px;background:white;color:#172b3f;font:inherit}.invoice-breakdown-note{margin:0;color:#728090;font-size:.76rem}",
-  ".invoice-form-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}.invoice-form-grid label{display:grid;gap:6px;color:#34495e;font-size:.82rem;font-weight:700}.invoice-form-grid input,.invoice-form-grid select,.invoice-form-grid textarea,.invoice-filters input,.invoice-filters select{width:100%;min-height:42px;border:1px solid #bdc9d4;border-radius:7px;background:#fff;padding:9px 11px;color:#172b3f;font:inherit}.invoice-form-grid textarea{resize:vertical}.invoice-notes-field{grid-column:span 2}.optional{color:#8290a0;font-weight:400}.invoice-form-footer{margin-top:18px;padding-top:14px;border-top:1px solid #e5e9ed}.invoice-form-footer span{font-size:.78rem;color:#718090}.invoice-form-footer button:disabled{opacity:.55;cursor:wait}",
-  ".invoice-list-heading{display:flex;align-items:end;justify-content:space-between;gap:16px;margin-top:12px}.invoice-filters{display:flex;gap:8px;align-items:center}.invoice-filters input{min-width:220px}.invoice-filters select{width:auto;min-width:125px}",
-  ".invoice-table-wrap{overflow-x:auto;border:1px solid #dce3ea;border-radius:10px;background:white}.invoice-table{width:100%;border-collapse:collapse;text-align:left}.invoice-table th{padding:12px 14px;background:#f1f5f8;color:#5d6d7c;font-size:.72rem;text-transform:uppercase;letter-spacing:.05em;white-space:nowrap}.invoice-table td{padding:13px 14px;border-top:1px solid #e7ebef;vertical-align:middle;font-size:.86rem}.invoice-table td strong,.invoice-table td span{display:block}.invoice-table td span{margin-top:4px;color:#748292;font-size:.75rem;max-width:330px;white-space:normal;line-height:1.4}.invoice-table .invoice-amount{font-weight:800;color:#173b62;white-space:nowrap}",
-  ".invoice-sort-button{display:inline-flex;align-items:center;gap:6px;border:0;padding:0;background:transparent;color:inherit;font:inherit;font-weight:inherit;letter-spacing:inherit;text-transform:inherit;cursor:pointer}.invoice-sort-button span{color:#244969;font-size:.68rem}.invoice-sort-button:hover,.invoice-sort-button:focus-visible{color:#0b3158;text-decoration:underline;text-underline-offset:3px;outline:none}",
-  ".invoice-status{display:inline-flex!important;width:max-content;border-radius:999px;padding:5px 9px;background:#fff1dc;color:#825916!important;font-weight:800}.invoice-status.paid{background:#e4f2e9;color:#286343!important}.invoice-status.overdue{background:#fae5e6;color:#9b343c!important}.invoice-status.void{background:#e9edf1;color:#687787!important}.invoice-row-actions{display:flex;gap:6px;flex-wrap:wrap}.invoice-row-actions button{border:1px solid #d3dce4;border-radius:6px;padding:6px 8px;background:#fff;color:#244969;font-size:.74rem;font-weight:700;cursor:pointer;white-space:nowrap}.invoice-row-actions button:hover{background:#eff4f8}.invoice-row-actions .void-action{color:#8b3d42}",
-  ".invoice-empty{display:grid;gap:6px;justify-items:center;padding:36px 16px;color:#647487}.invoice-empty strong{color:#34495e}.invoice-empty span{font-size:.84rem}.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}",
-  "@media(max-width:1050px){.invoice-metrics{grid-template-columns:repeat(3,minmax(0,1fr))}.invoice-list-heading{align-items:stretch;flex-direction:column}.invoice-filters{flex-wrap:wrap}.invoice-filters input{flex:1;min-width:180px}.invoice-batch-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}@media(max-width:650px){.invoice-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.invoice-form-grid{grid-template-columns:1fr}.invoice-notes-field{grid-column:auto}.invoice-actions{align-items:stretch;flex-direction:column}.invoice-actions .primary-link{align-self:flex-start}.invoice-import-actions{align-self:flex-start}.invoice-filters input{flex-basis:100%}.invoice-filters select{flex:1}.invoice-form-footer{align-items:flex-start;flex-direction:column}.invoice-breakdown-heading{align-items:flex-start;flex-direction:column}.invoice-batch-heading,.invoice-batch-card-heading,.invoice-batch-footer{align-items:flex-start;flex-direction:column}.invoice-batch-grid{grid-template-columns:1fr}.invoice-batch-notes{grid-column:auto}.invoice-batch-actions{width:100%;justify-content:flex-start}}",
-].join("");
