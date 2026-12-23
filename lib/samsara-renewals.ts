@@ -66,3 +66,56 @@ export function deviceConnectionReview(assets:SamsaraAsset[],threshold:number,to
  const missing=latest.filter(a=>!a.last_connected||a.last_connected>snapshot!);
  return {snapshot,fresh,latest,stale,missing,older:assets.filter(a=>!latest.includes(a))};
 }
+
+// Exact SKU matches are evidence of similar license scope, not proof of the
+// same account, contract, or fleet cohort. A saved comparison wins, even if
+// its license set differs (a missing line may be the renewal's key change).
+const skuSet=(c:SamsaraContract)=>new Set(c.lines.map(l=>l.sku.trim().toUpperCase()).filter(Boolean));
+const comparisonDate=(c:SamsaraContract)=>c.starts_on||c.issued_on;
+export function renewalMatchCandidates(current:SamsaraContract,contracts:SamsaraContract[]){
+ const next=skuSet(current), date=comparisonDate(current);
+ const rows=contracts.filter(c=>c.order_ref!==current.order_ref).flatMap(c=>{
+   const saved=c.order_ref===current.previous_order_ref;
+   const previousDate=comparisonDate(c);
+   if(!saved&&date&&previousDate&&previousDate>=date)return [];
+   if(!saved&&date&&!previousDate&&c.renews_on&&c.renews_on>date)return [];
+   const old=skuSet(c),shared=[...next].filter(s=>old.has(s)).length;
+   const exact=shared>0&&shared===old.size&&shared===next.size;
+   const issueGap=current.issued_on&&c.issued_on?daysTo(current.issued_on,c.issued_on):date&&previousDate?daysTo(date,previousDate):null;
+   const expiryGap=date&&c.renews_on?Math.abs(daysTo(date,c.renews_on)):null;
+   const cycle=Boolean(current.starts_on&&c.renews_on?expiryGap!==null&&expiryGap<=21:(expiryGap!==null&&expiryGap<=21)||(issueGap!==null&&issueGap>=300&&issueGap<=430));
+   const sameKind=current.kind===c.kind;
+   const quantityDistance=[...next].reduce((s,sku)=>{const a=current.lines.find(l=>l.sku.trim().toUpperCase()===sku)?.quantity??0,b=c.lines.find(l=>l.sku.trim().toUpperCase()===sku)?.quantity??0;return s+Math.abs(a-b)/Math.max(a,b,1);},0);
+   return [{contract:c,saved,shared,exact,cycle,sameKind,quantityDistance,issueGap,coverage:shared/Math.max(next.size,old.size,1)}];
+ });
+ return rows.sort((a,b)=>Number(b.saved)-Number(a.saved)||Number(b.exact)-Number(a.exact)||Number(b.sameKind)-Number(a.sameKind)||Number(b.cycle)-Number(a.cycle)||b.coverage-a.coverage||a.quantityDistance-b.quantityDistance||Math.abs((a.issueGap??9999)-365)-Math.abs((b.issueGap??9999)-365)||(comparisonDate(b.contract)||"").localeCompare(comparisonDate(a.contract)||""));
+}
+export function suggestedPrior(current:SamsaraContract,contracts:SamsaraContract[]){
+ const rows=renewalMatchCandidates(current,contracts);
+ const saved=rows.find(r=>r.saved);
+ if(saved)return saved;
+ // Only automatically choose an unlinked candidate when the exact SKU
+ // signature and annual timing yield one clear match. Otherwise let the
+ // user compare other matching license types without asserting lineage.
+ const exactCycle=rows.filter(r=>r.exact&&r.cycle&&r.sameKind&&!r.contract.order_ref.startsWith("BASELINE-"));
+ return exactCycle.length===1?exactCycle[0]:undefined;
+}
+export const currentRenewalChoices=(contracts:SamsaraContract[])=>{
+ const nonhistorical=contracts.filter(c=>c.kind==="renewal"&&c.state!=="historical");
+ const referenced=new Set(nonhistorical.map(c=>c.previous_order_ref).filter(Boolean));
+ const decisionDate=(c:SamsaraContract)=>c.state==="review"&&c.previous_order_ref?contracts.find(p=>p.order_ref===c.previous_order_ref)?.renews_on||c.renews_on||c.starts_on||"9999-12-31":c.renews_on||c.starts_on||"9999-12-31";
+ return nonhistorical.filter(c=>!referenced.has(c.order_ref)).sort((a,b)=>decisionDate(a).localeCompare(decisionDate(b))||(b.issued_on||"").localeCompare(a.issued_on||""));
+};
+// Only current, included orders qualify for expense totals. Review/pending
+// orders are displayed individually, never added to included license counts.
+export function licenseRollup(contracts:SamsaraContract[],today=todayISO()){
+ const included=contracts.filter(c=>c.state==="active"&&(!c.starts_on||c.starts_on<=today)&&(!c.renews_on||c.renews_on>today));
+ const groups=new Map<string,{sku:string;name:string;quantity:number;monthly:number|null;orders:{contract:SamsaraContract;line:SamsaraLine}[]}>();
+ for(const contract of included)for(const line of contract.lines){
+  const item=groups.get(line.sku)||{sku:line.sku,name:line.name,quantity:0,monthly:0,orders:[]};
+  item.quantity+=line.quantity;
+  item.monthly=item.monthly===null||line.monthly_rate===null?null:item.monthly+line.quantity*Number(line.monthly_rate);
+  item.orders.push({contract,line});groups.set(line.sku,item);
+ }
+ return [...groups.values()].sort((a,b)=>(b.monthly??-1)-(a.monthly??-1)||a.name.localeCompare(b.name));
+}
