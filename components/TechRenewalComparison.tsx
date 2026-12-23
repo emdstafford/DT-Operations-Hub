@@ -1,5 +1,6 @@
 "use client";
 import {useMemo,useState} from "react";
+import {InvoicePrintSummary} from "./RenewalPrintSummary";
 type RenewalInvoice={id:string;vendor:string;invoice_number:string|null;account_number:string|null;description:string;category:string;billing_frequency:string;invoice_date:string|null;due_date:string;amount:number;status:string;paid_at:string|null};
 const money=new Intl.NumberFormat("en-US",{style:"currency",currency:"USD"});
 const shortDate=(v:string)=>new Date(v+"T12:00:00").toLocaleDateString("en-US",{month:"short",day:"numeric",year:"numeric"});
@@ -31,7 +32,7 @@ export default function TechRenewalComparison({invoices,today}:{invoices:Renewal
  const option=(i:RenewalInvoice)=>shortDate(period(i))+" · "+i.description+" · "+money.format(Number(i.amount))+(i.invoice_number?" · "+i.invoice_number:"");
  return <section className="invoice-tracker">
  <section className="invoice-reminders"><h2>Yearly invoice reminders</h2><p>90-day view based on recurring invoice due dates. These are payment projections, not verified contract expiration dates.</p>{alerts.length?<ul className="invoice-reminder-list">{alerts.map(a=><li key={a.invoice.id}><div><strong>{a.invoice.vendor}: {a.invoice.description}</strong><span>{a.overdue?"Overdue actual invoice":a.estimated?"Projected anniversary":"Recorded invoice due"}</span></div><div><strong>{shortDate(a.date)}</strong><span>{money.format(Number(a.invoice.amount))}</span></div></li>)}</ul>:<p>No yearly invoices due in the next 90 days.</p>}</section>
- <section className="invoice-breakdown"><h2>Compare invoices and renewals</h2><p>Choose two invoice records for the same service, even if an older one was imported as one-time. The invoice register contains billed totals, not item-level quantities or rates.</p>
+ <section className="invoice-breakdown"><div className="invoice-actions"><h2>Compare invoices and renewals</h2>{current&&<InvoicePrintSummary current={current} prior={prior}/>}</div><p>Choose two invoice records for the same service, even if an older one was imported as one-time. The invoice register contains billed totals, not item-level quantities or rates.</p>
  <div className="invoice-form-grid"><label>Vendor<select value={chosenVendor} onChange={e=>{setVendor(e.target.value);setCurrentID("");setPriorID("");}}>{vendors.map(v=><option value={v} key={v}>{v}</option>)}</select></label>
  <label>Current invoice<select value={current?.id||""} onChange={e=>{setCurrentID(e.target.value);setPriorID("");}}>{list.map(i=><option value={i.id} key={i.id}>{option(i)}</option>)}</select></label>
  <label>Previous comparable invoice<select value={prior?.id||""} onChange={e=>setPriorID(e.target.value)}><option value="">Choose prior invoice</option>{[...candidates].sort((a,b)=>Number(Boolean(exact(b)))-Number(Boolean(exact(a)))).map(i=><option value={i.id} key={i.id}>{exact(i)?"Matching service · ":""}{option(i)}</option>)}</select></label></div>
@@ -40,3 +41,4 @@ export default function TechRenewalComparison({invoices,today}:{invoices:Renewal
  <section className="invoice-breakdown"><h2>Yearly invoices on file</h2><div className="invoice-table-wrap"><table className="invoice-table"><thead><tr><th>Vendor</th><th>Service</th><th>Invoice date</th><th>Amount</th><th>Compare</th></tr></thead><tbody>{yearly.map(i=><tr key={i.id}><td>{i.vendor}</td><td>{i.description}</td><td>{shortDate(period(i))}</td><td>{money.format(Number(i.amount))}</td><td><button type="button" className="text-button" onClick={()=>{setVendor(i.vendor);setCurrentID(i.id);setPriorID("");}}>Select</button></td></tr>)}</tbody></table></div></section>
  </section>;
 }
+
