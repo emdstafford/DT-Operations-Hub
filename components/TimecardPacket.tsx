@@ -7,6 +7,7 @@ import TimecardComparisons, { type SavedReport, type TimecardDailyEntry, type Ti
 import * as XLSX from "xlsx";
 import { timecardSavedHours } from "@/lib/timecardSavedHours";
 import { normalizeTimecardContract } from "@/lib/timecardContracts";
+import { printTimecardPacket } from "@/lib/timecardPrint";
 
 type Field = "last" | "first" | "contract" | "inTime" | "outTime" | "hours" | "payCode";
 type Columns = Record<Field, number>;
@@ -134,6 +135,8 @@ export default function TimecardPacket({ reprintMode = false }: { reprintMode?: 
   const [payrollName, setPayrollName] = useState("");
   const [confirmedPayrollName, setConfirmedPayrollName] = useState("");
   const [error, setError] = useState("");
+  const [printing, setPrinting] = useState(false);
+  const [printError, setPrintError] = useState("");
   const [excludeUnreadable, setExcludeUnreadable] = useState(false);
   const [savedReports, setSavedReports] = useState<SavedReport[]>([]);
   const [savedId, setSavedId] = useState("");
@@ -365,6 +368,17 @@ export default function TimecardPacket({ reprintMode = false }: { reprintMode?: 
     const { data, error } = await supabase.from("timecard_summary_history").select("id,payroll_name,pay_date,period_start,period_end,source_file,saved_at").is("archived_at", null).order("period_end", { ascending: false }).order("saved_at", { ascending: false }).limit(250);
     if (!error) setSavedReports((data ?? []) as SavedReport[]);
   }, []);
+  async function printNumberedPacket() {
+    const packet = document.querySelector<HTMLElement>(".timecard-page .timecard-packet");
+    if (!packet || printing) return;
+    setPrinting(true); setPrintError("");
+    try {
+      await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+      await printTimecardPacket(packet);
+    } catch (cause) {
+      setPrintError(cause instanceof Error ? cause.message : "The numbered payroll packet could not be prepared. Try again.");
+    } finally { setPrinting(false); }
+  }
   const uploadControls = <details className="panel timecard-settings no-print" open={!reprintMode || (!!file && !savedPacket)}>
       <summary style={{ cursor: "pointer", fontWeight: 700 }}>Upload a new or corrected payroll</summary>
       <div className="timecard-payroll-fields"><label>Payroll number<input type="text" value={payrollName} maxLength={100} placeholder="Example: #49" onChange={(event) => setPayrollName(event.target.value)} /></label><div className="timecard-report-picker"><label className="primary-link timecard-file-button">Upload report<input type="file" accept=".csv,.xlsx,.xls" onChange={(event) => void readFile(event.target.files?.[0])} /></label><span title={file?.name || undefined}>{file?.name || "CSV or Excel file"}</span></div><p>Automatically saves when the report is readable and the payroll number is entered. Reuse the same number for corrected reports.</p></div>
@@ -399,7 +413,7 @@ export default function TimecardPacket({ reprintMode = false }: { reprintMode?: 
       <button type="button" className="primary-link" onClick={downloadExcludedRows}>Download excluded timecards (.xlsx)</button>
       <div className="table-scroll"><table className="data-table"><thead><tr><th>Work date</th><th>Driver</th><th>Contract</th><th>Time in</th><th>Time out</th><th>Hours</th></tr></thead><tbody>{excludedRows.map((row, index) => <tr key={`${row.contract}-${row.employeeId}-${row.date}-${row.inTime}-${index}`}><td>{dateLabel(row.date)}</td><td>{row.first} {row.last}</td><td>{row.contract}</td><td>{clock(row.inTime)}</td><td>{clock(row.outTime)}</td><td>{hoursLabel(row.hundredths)}</td></tr>)}</tbody></table></div>
     </details>}
-    <section className="panel timecard-actions no-print"><button className="primary-link" disabled={!ready || !printContracts.length} onClick={() => window.print()}>Print payroll report with timecards</button><span>{ready ? `${printContracts.length} contracts. Each starts on a new page. 030512, 01SHDR, and 011VAN are omitted from this packet.` : "Choose one report. All rows must be readable before printing."}</span></section>
+    <section className="panel timecard-actions no-print"><button className="primary-link" disabled={!ready || !printContracts.length || printing} onClick={() => void printNumberedPacket()}>{printing ? "Preparing numbered pages…" : "Print payroll report with timecards"}</button><span>{ready ? `${printContracts.length} contracts. Each starts on a new page. 030512, 01SHDR, and 011VAN are omitted from this packet.` : "Choose one report. All rows must be readable before printing."}</span>{printError && <p className="alert alert-error" role="alert">{printError}</p>}</section>
 
     {ready && <div className="timecard-packet"><div className="timecard-screen-heading no-print"><h2>Packet preview</h2><p>Check the hours and contract assignments before printing the packet. “Not matched” means no unambiguous previous total was found; no change is calculated for that entry.</p></div>{printContracts.map(({ contract, people }) => {
       const contractRows = people.flatMap((person) => person.rows);
