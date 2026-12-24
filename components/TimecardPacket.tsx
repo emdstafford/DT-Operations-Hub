@@ -128,37 +128,49 @@ function TimecardRows({ rows }: { rows: Shift[] }) {
 type TimecardPerson = {name:string;employeeId:string;rows:Shift[]};
 type PrintPersonPart = {person:TimecardPerson;rows:Shift[];continued:boolean};
 
-/** Contract-local printed sheets. Browser page counters cannot reliably reset per contract. */
-function paginateContractPeople(people:TimecardPerson[]):PrintPersonPart[][] {
- const pages:PrintPersonPart[][] = [];
- let page:PrintPersonPart[] = [];
- let used=0;
- // Conservative row budget for US Letter portrait, including a repeated contract
- // heading, employee heading, comparison and timecard column headings.
- const capacity=15;
- function nextPage(){if(page.length){pages.push(page);page=[];used=0;}}
- for(const person of people){
-  let offset=0;
-  do {
-   const available=capacity-used-3;
-   if(available<1){nextPage();continue;}
-   let take=0, rowCost=0;
-   while(offset+take<person.rows.length){
-    const note=person.rows[offset+take].note || "";
-    const cost=Math.max(1,Math.ceil(note.length/65));
-    if(take>0 && rowCost+cost>available)break;
-    if(take===0 && rowCost+cost>available && page.length)break;
-    rowCost+=cost;take++;
-   }
-   if(!take){nextPage();continue;}
-   page.push({person,rows:person.rows.slice(offset,offset+take),continued:offset>0});
-   used+=3+rowCost;
-   offset+=take;
-   if(offset<person.rows.length)nextPage();
-  } while(offset<person.rows.length);
- }
- nextPage();
- return pages.length?pages:[[]];
+/** Contract-local printed sheets. Browser page counters cannot reliably reset per contract.
+ * On Letter paper, 0.5-inch margins leave 720pt of printable height. Compact
+ * 8pt rows cost about 13pt each; reserve roughly 110pt for the contract header,
+ * totals, page number, footer, and layout variations.
+ */
+function paginateContractPeople(people: TimecardPerson[]): PrintPersonPart[][] {
+  const pages: PrintPersonPart[][] = [];
+  let page: PrintPersonPart[] = [];
+  let used = 0;
+  const capacity = 44;
+  const driverHeadingCost = 3;
+  // Notes have extra line height when wrapped; allow for that without dropping
+  // or truncating the note. Account for explicit newlines as well.
+  const costOfRow = (row: Shift) => Math.max(1, (row.note || "").split(/\r?\n/).reduce((sum, line) => sum + Math.max(1, Math.ceil(line.length / 54)), 0));
+  const nextPage = () => {
+    if (page.length) { pages.push(page); page = []; used = 0; }
+  };
+  for (const person of people) {
+    let offset = 0;
+    const costs = person.rows.map(costOfRow);
+    while (offset < person.rows.length) {
+      const available = capacity - used - driverHeadingCost;
+      // Don't start a new driver with only one or two rows at the foot of a sheet.
+      if (page.length && (available < 1 || (available < 3 && person.rows.length - offset > available))) {
+        nextPage();
+        continue;
+      }
+      let take = 0, rowCost = 0;
+      while (offset + take < person.rows.length) {
+        const cost = costs[offset + take];
+        if (rowCost + cost > available && (take > 0 || page.length > 0)) break;
+        rowCost += cost;
+        take++;
+      }
+      if (!take) { nextPage(); continue; }
+      page.push({ person, rows: person.rows.slice(offset, offset + take), continued: offset > 0 });
+      used += driverHeadingCost + rowCost;
+      offset += take;
+      if (offset < person.rows.length) nextPage();
+    }
+  }
+  nextPage();
+  return pages;
 }
 function HoursInline({ current, previous, currentName }: { current: number; previous: { name: string; hours: number | null } | null; currentName: string }) {
   return <span className="timecard-compare-inline">{previous && <span>Previous {previous.name}: <b>{previous.hours === null ? "Not matched" : hoursLabel(previous.hours)}</b></span>}<span>Current {currentName}: <b>{hoursLabel(current)}</b></span>{previous && previous.hours !== null && <span className={current < previous.hours ? "timecard-hours-down" : current > previous.hours ? "timecard-hours-up" : ""}>Change from last payroll: <b>{hoursChange(current, previous.hours)}</b></span>}</span>;

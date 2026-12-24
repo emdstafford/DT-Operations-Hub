@@ -1030,3 +1030,28 @@ button, input { font: inherit; }
  .timecard-page .timecard-numbered-sheet .timecard-person h3{break-after:avoid}
  .timecard-page .timecard-numbered-sheet tr{break-inside:avoid;page-break-inside:avoid}
 }
+
+/* Fit multiple drivers per contract-local sheet without shrinking the text.
+   Keep these vertical dimensions in sync with paginateContractPeople. */
+@media print{
+ .timecard-page .timecard-numbered-sheet{font-size:8pt;line-height:10pt}
+ .timecard-page .timecard-numbered-sheet>header{padding-bottom:4pt;align-items:flex-end}
+ .timecard-page .timecard-numbered-sheet>header h2{font-size:12pt;line-height:14pt;margin:0 0 2pt}
+ .timecard-page .timecard-numbered-sheet>header span,
+ .timecard-page .timecard-numbered-sheet .timecard-supervisor-heading small{font-size:8pt;line-height:10pt}
+ .timecard-page .timecard-numbered-sheet .timecard-supervisor-heading{gap:0}
+ .timecard-page .timecard-numbered-sheet .timecard-supervisor-heading strong{font-size:9pt;line-height:11pt}
+ .timecard-page .timecard-numbered-sheet .timecard-sheet-page-number{font-size:9pt;line-height:10pt;margin:0 0 2pt}
+ .timecard-page .timecard-numbered-sheet .timecard-contract-totals{margin-top:3pt}
+ .timecard-page .timecard-numbered-sheet .timecard-contract-hours{flex-wrap:wrap;gap:3pt 10pt;padding:2pt 4pt;font-size:8pt;line-height:10pt}
+ .timecard-page .timecard-numbered-sheet .timecard-person{margin-top:4pt;break-inside:avoid;page-break-inside:avoid}
+ .timecard-page .timecard-numbered-sheet .timecard-person h3{font-size:8pt;line-height:10pt;margin:0 0 1pt;padding:2pt 4pt;gap:2pt 8pt;flex-wrap:wrap}
+ .timecard-page .timecard-numbered-sheet .timecard-driver-name{white-space:normal;overflow-wrap:anywhere}
+ .timecard-page .timecard-numbered-sheet .timecard-compare-inline{gap:2pt 8pt;line-height:10pt;flex-wrap:wrap}
+ .timecard-page .timecard-numbered-sheet .timecard-period{overflow:visible}
+ .timecard-page .timecard-numbered-sheet .timecard-detail-table{font-size:8pt;line-height:10pt;border-collapse:collapse}
+ .timecard-page .timecard-numbered-sheet .timecard-detail-table th,
+ .timecard-page .timecard-numbered-sheet .timecard-detail-table td{font-size:8pt;line-height:10pt;padding:1.25pt 3pt!important}
+ .timecard-page .timecard-numbered-sheet .timecard-detail-table .timecard-note-cell{white-space:pre-wrap;overflow:visible;overflow-wrap:anywhere;text-overflow:clip}
+ .timecard-page .timecard-numbered-sheet footer{font-size:8pt;line-height:10pt;margin-top:4pt;padding-top:3pt}
+}
