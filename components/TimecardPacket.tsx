@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { useUploadHandoff } from "@/components/UploadHandoff";
 import TimecardComparisons, { type SavedReport, type TimecardDailyEntry, type TimecardDetailEntry, type TimecardSummaryEntry } from "@/components/TimecardComparisons";
@@ -13,7 +13,8 @@ type Columns = Record<Field, number>;
 type Source = { name: string; sheets: Record<string, string[][]>; sheet: string; headerRow: number; columns: Columns; dateColumn: number; noteColumn: number; employeeIdColumn: number; fileNumberColumn: number; companyCodeColumn: number; combinedNameColumn: number };
 type Shift = { contract: string; last: string; first: string; employeeId: string; fileNumber: string; companyCode: string; date: string; note: string; inTime: string; outTime: string; payCode: string; hundredths: number };
 type InvalidRow = { line: number; name: string; contract: string; date: string; hours: string; reason: string };
-type Result = { rows: Shift[]; invalid: number; invalidRows: InvalidRow[]; pto: number; subtotals: number; unassigned: number };
+type DirectoryEmployee = { companyCode: string; fileNumber: string; employeeName: string; employeeId: string };
+type Result = { rows: Shift[]; directoryRows: DirectoryEmployee[]; invalid: number; invalidRows: InvalidRow[]; pto: number; subtotals: number; unassigned: number };
 type Assignment = { contract_number: string; supervisor: string; start_date: string; end_date: string | null };
 type CurrentAssignment = { contract_number: string; supervisor: string };
 const fields: Field[] = ["last", "first", "contract", "inTime", "outTime", "hours", "payCode"];
@@ -26,8 +27,8 @@ const normalize = (s: string) => s.trim().toLowerCase().replace(/[^a-z0-9]+/g, "
 const detect = (headings: string[], field: Field) => headings.findIndex((name) => aliases[field].includes(normalize(name)));
 const detectDate = (headings: string[]) => headings.findIndex((name) => ["pay date", "work date", "worked date", "date", "shift date"].includes(normalize(name)));
 const detectNotes = (headings: string[]) => headings.findIndex((name) => ["note", "notes", "comment", "comments", "remark", "remarks"].includes(normalize(name)));
-const detectEmployeeId = (headings: string[]) => headings.findIndex((name) => ["position id", "employee id", "file number", "file #"].includes(normalize(name)));
-const detectFileNumber = (headings: string[]) => headings.findIndex((name) => ["file number", "employee file number", "adp file number", "file #", "file"].includes(normalize(name)));
+const detectEmployeeId = (headings: string[]) => { const position = headings.findIndex((name) => ["position id", "adp position id"].includes(normalize(name))); return position >= 0 ? position : headings.findIndex((name) => ["employee id", "file number", "file"].includes(normalize(name))); };
+const detectFileNumber = (headings: string[]) => headings.findIndex((name) => ["file number", "employee file number", "adp file number", "adp file", "adp file no", "file no", "file", "employee file", "employee file no"].includes(normalize(name)));
 const detectCompanyCode = (headings: string[]) => headings.findIndex((name) => ["company code", "co code"].includes(normalize(name)));
 const detectCombinedName = (headings: string[]) => headings.findIndex((name) => ["payroll name", "employee name", "driver name", "full name"].includes(normalize(name)));
 const detectColumns = (headings: string[]): Columns => Object.fromEntries(fields.map((field) => [field, detect(headings, field)])) as Columns;
@@ -42,7 +43,8 @@ const validColumns = (source: Source) => {
 const unassignedDepartment = "UNASSIGNED_DEPARTMENT";
 const hoursLabel = (hundredths: number) => (hundredths / 100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const hoursChange = (current: number, earlier: number) => `${current - earlier > 0 ? "+" : ""}${hoursLabel(current - earlier)}`;
-const dateLabel = (iso: string) => new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" }).format(new Date(`${iso}T12:00:00Z`));
+const timecardDateFormatter = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
+const dateLabel = (iso: string) => timecardDateFormatter.format(new Date(`${iso}T12:00:00Z`));
 const cleanTimecardNote = (value: string) => value.trim().replace(/^(?:(?:Row|In Time|Out Time) Reason:\s*.*?)?(?:Row|In Time|Out Time) Note:\s*/i, "").trim();
 function workDate(value: string): string | null {
   const match = /^(\d{1,2})\/(\d{1,2})\/(\d{2}|\d{4})(?:\s.*)?$/.exec(value.trim()) ?? /^(\d{4})-(\d{1,2})-(\d{1,2})(?:[T\s].*)?$/.exec(value.trim());
@@ -56,18 +58,27 @@ function workDate(value: string): string | null {
   if (date.getUTCFullYear() !== year || date.getUTCMonth() + 1 !== month || date.getUTCDate() !== day) return null;
   return `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
 }
+// ADP Position IDs in the HNE export are HNE followed by the six-digit File #.
+// Keep leading zeroes. Never interpret an arbitrary employee ID as a file number.
+function adpIdentity(fileNumber: string, companyCode: string, employeeId: string) {
+  const company = companyCode.trim().toUpperCase() || "HNE";
+  const explicit = fileNumber.trim();
+  const explicitPosition = /^HNE([0-9]{6})$/i.exec(explicit);
+  const position = /^HNE([0-9]{6})$/i.exec(employeeId.trim());
+  return { companyCode: company, fileNumber: (company === "HNE" && explicitPosition ? explicitPosition[1] : explicit) || (company === "HNE" ? position?.[1] || "" : "") };
+}
 function parse(source: Source | null): Result {
   const rows: Shift[] = [];
+  const directoryRows: DirectoryEmployee[] = [];
   const invalidRows: InvalidRow[] = [];
   let pto = 0, subtotals = 0, unassigned = 0;
-  if (!source || !validColumns(source)) return { rows, invalid: 0, invalidRows, pto, subtotals, unassigned };
+  if (!source || !validColumns(source)) return { rows, directoryRows, invalid: 0, invalidRows, pto, subtotals, unassigned };
   const col = source.columns;
   for (const [index, cells] of source.sheets[source.sheet].slice(source.headerRow + 1).entries()) {
     if (!cells.some((cell) => cell.trim())) continue;
     const rawContract = (cells[col.contract] ?? "").trim();
     const rawName = source.combinedNameColumn >= 0 ? (cells[source.combinedNameColumn] ?? "").trim() : "";
     if (!rawName && !cells[col.last]?.trim() && !cells[col.first]?.trim() && !cells[col.inTime]?.trim() && !cells[col.outTime]?.trim() && / total$/i.test(rawContract)) { subtotals++; continue; }
-    if ((cells[col.payCode] ?? "").trim().toUpperCase() === "PTO") { pto++; continue; }
     const date = workDate(cells[col.inTime] ?? "") ?? (source.dateColumn >= 0 ? workDate(cells[source.dateColumn] ?? "") : null);
     const note = source.noteColumn >= 0 ? cleanTimecardNote(cells[source.noteColumn] ?? "") : "";
     const hourText = (cells[col.hours] ?? "").trim().replaceAll(",", "");
@@ -77,13 +88,16 @@ function parse(source: Source | null): Result {
     const separateNames = col.last >= 0 && col.first >= 0;
     const last = separateNames ? (cells[col.last] ?? "").trim() : comma >= 0 ? rawName.slice(0, comma).trim() : "";
     const first = separateNames ? (cells[col.first] ?? "").trim() : comma >= 0 ? rawName.slice(comma + 1).trim() : "";
+    const employeeId = (cells[source.employeeIdColumn] ?? "").trim() || `name:${last.toLowerCase()}|${first.toLowerCase()}`;
+    const identity = adpIdentity(cells[source.fileNumberColumn] ?? "", cells[source.companyCodeColumn] ?? "", employeeId);
+    if (last && first) directoryRows.push({ ...identity, employeeId, employeeName: `${first} ${last}` });
+    if ((cells[col.payCode] ?? "").trim().toUpperCase() === "PTO") { pto++; continue; }
     const reason = !last || !first ? "Name missing" : !date ? "Work date unreadable" : !hourText || !/^[-+]?\d+(?:\.\d{1,2})?$/.test(hourText) || !Number.isFinite(hours) ? "Hours unreadable" : "";
     if (reason) { invalidRows.push({ line: source.headerRow + index + 2, name: `${first} ${last}`.trim(), contract: rawContract, date: source.dateColumn >= 0 ? (cells[source.dateColumn] ?? "") : (cells[col.inTime] ?? ""), hours: hourText, reason }); continue; }
     if (!rawContract) unassigned++;
-    const employeeId = (cells[source.employeeIdColumn] ?? "").trim() || `name:${last.toLowerCase()}|${first.toLowerCase()}`;
-    rows.push({ contract, last, first, employeeId, fileNumber: source.fileNumberColumn >= 0 ? (cells[source.fileNumberColumn] ?? "").trim() : "", companyCode: source.companyCodeColumn >= 0 ? (cells[source.companyCodeColumn] ?? "").trim() : "HNE", date: date!, note, inTime: (cells[col.inTime] ?? "").trim(), outTime: (cells[col.outTime] ?? "").trim(), payCode: (cells[col.payCode] ?? "").trim(), hundredths: Math.round(hours * 100) });
+    rows.push({ contract, last, first, employeeId, ...identity, date: date!, note, inTime: (cells[col.inTime] ?? "").trim(), outTime: (cells[col.outTime] ?? "").trim(), payCode: (cells[col.payCode] ?? "").trim(), hundredths: Math.round(hours * 100) });
   }
-  return { rows, invalid: invalidRows.length, invalidRows, pto, subtotals, unassigned };
+  return { rows, directoryRows, invalid: invalidRows.length, invalidRows, pto, subtotals, unassigned };
 }
 const total = (rows: Shift[]) => rows.reduce((sum, row) => sum + row.hundredths, 0);
 const approvedWithoutSupervisor = new Set(["01SHDR", "011VAN"]);
@@ -110,6 +124,41 @@ function clock(value: string) {
 }
 function TimecardRows({ rows }: { rows: Shift[] }) {
   return <section className="timecard-period"><table className="data-table timecard-detail-table"><colgroup><col className="timecard-date-col" /><col className="timecard-note-col" /><col className="timecard-in-col" /><col className="timecard-out-col" /><col className="timecard-hours-col" /></colgroup><thead><tr><th>Date</th><th>Notes</th><th>Time In</th><th>Time Out</th><th>Hours</th></tr></thead><tbody>{rows.map((row, index) => <tr key={`${row.inTime}-${index}`}><td>{dateLabel(row.date)}</td><td className="timecard-note-cell" title={cleanTimecardNote(row.note || "") || undefined}>{cleanTimecardNote(row.note || "")}</td><td>{clock(row.inTime)}</td><td>{clock(row.outTime)}</td><td>{hoursLabel(row.hundredths)}</td></tr>)}</tbody></table></section>;
+}
+type TimecardPerson = {name:string;employeeId:string;rows:Shift[]};
+type PrintPersonPart = {person:TimecardPerson;rows:Shift[];continued:boolean};
+
+/** Contract-local printed sheets. Browser page counters cannot reliably reset per contract. */
+function paginateContractPeople(people:TimecardPerson[]):PrintPersonPart[][] {
+ const pages:PrintPersonPart[][] = [];
+ let page:PrintPersonPart[] = [];
+ let used=0;
+ // Conservative row budget for US Letter portrait, including a repeated contract
+ // heading, employee heading, comparison and timecard column headings.
+ const capacity=15;
+ function nextPage(){if(page.length){pages.push(page);page=[];used=0;}}
+ for(const person of people){
+  let offset=0;
+  do {
+   const available=capacity-used-3;
+   if(available<1){nextPage();continue;}
+   let take=0, rowCost=0;
+   while(offset+take<person.rows.length){
+    const note=person.rows[offset+take].note || "";
+    const cost=Math.max(1,Math.ceil(note.length/65));
+    if(take>0 && rowCost+cost>available)break;
+    if(take===0 && rowCost+cost>available && page.length)break;
+    rowCost+=cost;take++;
+   }
+   if(!take){nextPage();continue;}
+   page.push({person,rows:person.rows.slice(offset,offset+take),continued:offset>0});
+   used+=3+rowCost;
+   offset+=take;
+   if(offset<person.rows.length)nextPage();
+  } while(offset<person.rows.length);
+ }
+ nextPage();
+ return pages.length?pages:[[]];
 }
 function HoursInline({ current, previous, currentName }: { current: number; previous: { name: string; hours: number | null } | null; currentName: string }) {
   return <span className="timecard-compare-inline">{previous && <span>Previous {previous.name}: <b>{previous.hours === null ? "Not matched" : hoursLabel(previous.hours)}</b></span>}<span>Current {currentName}: <b>{hoursLabel(current)}</b></span>{previous && previous.hours !== null && <span className={current < previous.hours ? "timecard-hours-down" : current > previous.hours ? "timecard-hours-up" : ""}>Change from last payroll: <b>{hoursChange(current, previous.hours)}</b></span>}</span>;
@@ -139,7 +188,11 @@ export default function TimecardPacket({ reprintMode = false }: { reprintMode?: 
     const term = normalize(savedReportSearch);
     return savedReports.filter((report) => report.id === savedId || !term || normalize(`${report.payroll_name} ${report.period_start} ${report.period_end} ${dateLabel(report.period_start)} ${dateLabel(report.period_end)} ${report.source_file} ${new Date(report.saved_at).toLocaleDateString("en-US")}`).includes(term));
   }, [savedReports, savedReportSearch, savedId]);
-  const result = useMemo<Result>(() => savedPacket ? { rows: savedPacket.rows, invalid: 0, invalidRows: [], pto: 0, subtotals: 0, unassigned: 0 } : parse(file), [file, savedPacket]);
+  const result = useMemo<Result>(() => savedPacket ? { rows: savedPacket.rows, directoryRows: [], invalid: 0, invalidRows: [], pto: 0, subtotals: 0, unassigned: 0 } : parse(file), [file, savedPacket]);
+  const directoryMissing = useMemo(() => {
+    const known = new Set(result.directoryRows.filter((row) => row.fileNumber).map((row) => `${row.companyCode}\u0000${row.employeeId}`));
+    return new Set(result.directoryRows.filter((row) => !row.fileNumber && !known.has(`${row.companyCode}\u0000${row.employeeId}`)).map((row) => `${row.companyCode}\u0000${row.employeeId}`)).size;
+  }, [result.directoryRows]);
   const ready = !loadingSaved && (!!savedPacket || (!!file && validColumns(file) && (result.invalid === 0 || excludeUnreadable))) && result.rows.length > 0;
   useEffect(() => {
     if (!file || savedPacket || !ready || !payrollName.trim()) {
@@ -242,7 +295,7 @@ export default function TimecardPacket({ reprintMode = false }: { reprintMode?: 
     setExcludeUnreadable(false);
     try {
       const source = await sourceFromFile(upload);
-      setSavedId(""); setSavedPacket(null); setSavedError(""); setFile(source);
+      setConfirmedPayrollName(""); setSavedId(""); setSavedPacket(null); setSavedError(""); setFile(source);
     } catch (reason) { setError(reason instanceof Error ? reason.message : "Unable to read this report."); }
   }
   useEffect(() => {
@@ -287,34 +340,24 @@ export default function TimecardPacket({ reprintMode = false }: { reprintMode?: 
   useEffect(() => {
     if (!periodStart || !periodEnd) { return; }
     let active = true;
-    setComparisonStatus("loading");
+    setComparisonStatus("loading"); setPreviousPayroll(null); setFirstPayroll(null);
     void (async () => {
+      const fields = "id,payroll_name,pay_date,period_start,period_end,source_file,saved_at,summary";
+      const query = supabase.from("timecard_summary_history").select(fields).is("archived_at", null);
       const [history, baseline] = await Promise.all([
-        supabase.from("timecard_summary_history").select("id,payroll_name,pay_date,period_start,period_end,source_file,saved_at,summary")
-          .is("archived_at", null).order("period_end", { ascending: false }).order("saved_at", { ascending: false }).limit(250),
+        comparisonId ? query.eq("id", comparisonId).maybeSingle() : query.lt("period_end", periodStart).order("period_end", { ascending: false }).order("saved_at", { ascending: false }).limit(1).maybeSingle(),
         supabase.from("timecard_comparison_baseline").select("report_id").eq("id", true).maybeSingle(),
       ]);
       if (!active) return;
-      if (history.error || baseline.error) { setPreviousPayroll(null); setFirstPayroll(null); setComparisonStatus("error"); return; }
-      const reports = (history.data ?? []) as SavedReport[];
-      let previous = comparisonId ? reports.find((report) => report.id === comparisonId) ?? null : reports.find((report) => report.period_end < periodStart) ?? null;
-      if (comparisonId && !previous) {
-        const selected = await supabase.from("timecard_summary_history").select("id,payroll_name,pay_date,period_start,period_end,source_file,saved_at,summary").eq("id", comparisonId).is("archived_at", null).single();
-        if (!active) return;
-        if (selected.error) { setPreviousPayroll(null); setComparisonStatus("error"); return; }
-        previous = selected.data as SavedReport;
-      }
-      setPreviousPayroll(previous);
-      let first = reports.find((report) => report.id === baseline.data?.report_id) ?? null;
-      if (!first && baseline.data?.report_id) {
-        const original = await supabase.from("timecard_summary_history").select("id,payroll_name,pay_date,period_start,period_end,source_file,saved_at,summary")
-          .eq("id", baseline.data.report_id).is("archived_at", null).maybeSingle();
-        if (!active) return;
-        if (original.error) { setComparisonStatus("error"); return; }
-        first = original.data as SavedReport | null;
-      }
-      setFirstPayroll(first);
+      if (history.error) { setComparisonStatus("error"); return; }
+      setPreviousPayroll((history.data as SavedReport | null) ?? null);
       setComparisonStatus("ready");
+      // Baseline trouble must not block the prior-payroll comparison or printing.
+      if (baseline.data?.report_id) {
+        const original = await supabase.from("timecard_summary_history").select(fields).eq("id", baseline.data.report_id).is("archived_at", null).maybeSingle();
+        if (!active) return;
+        setFirstPayroll((original.data as SavedReport | null) ?? null);
+      }
     })();
     return () => { active = false; };
   }, [periodStart, periodEnd, comparisonId]);
@@ -353,11 +396,15 @@ export default function TimecardPacket({ reprintMode = false }: { reprintMode?: 
     } catch (reason) { setAssignmentErrors((current) => ({ ...current, [contract]: reason instanceof Error ? reason.message : "Could not save this assignment." })); }
     finally { setAssignmentSaving(""); }
   }
+  const refreshSavedReports = useCallback(async () => {
+    const { data, error } = await supabase.from("timecard_summary_history").select("id,payroll_name,pay_date,period_start,period_end,source_file,saved_at").is("archived_at", null).order("period_end", { ascending: false }).order("saved_at", { ascending: false }).limit(250);
+    if (!error) setSavedReports((data ?? []) as SavedReport[]);
+  }, []);
   const uploadControls = <details className="panel timecard-settings no-print" open={!reprintMode || (!!file && !savedPacket)}>
       <summary style={{ cursor: "pointer", fontWeight: 700 }}>Upload a new or corrected payroll</summary>
       <div className="timecard-payroll-fields"><label>Payroll number<input type="text" value={payrollName} maxLength={100} placeholder="Example: #49" onChange={(event) => setPayrollName(event.target.value)} /></label><div className="timecard-report-picker"><label className="primary-link timecard-file-button">Upload report<input type="file" accept=".csv,.xlsx,.xls" onChange={(event) => void readFile(event.target.files?.[0])} /></label><span title={file?.name || undefined}>{file?.name || "CSV or Excel file"}</span></div><p>Automatically saves when the report is readable and the payroll number is entered. Reuse the same number for corrected reports.</p></div>
-      {file && <details className="timecard-column-options" open={!validColumns(file)} key={`${file.name}-${file.sheet}-${file.headerRow}`}><summary>Match file columns {validColumns(file) ? "(review or change)" : "— action needed"}</summary><p>Select the sheet and header row, then match each required field to its column. The file stays in this browser tab.</p><div className="timecard-fields"><label>Sheet<select value={file.sheet} onChange={(event) => setFile((current) => { if (!current) return current; const sheet = event.target.value; const headerRow = 0; const headings = current.sheets[sheet]?.[headerRow] ?? []; return { ...current, sheet, headerRow, columns: detectColumns(headings), dateColumn: detectDate(headings), employeeIdColumn: detectEmployeeId(headings), fileNumberColumn: detectFileNumber(headings), companyCodeColumn: detectCompanyCode(headings), combinedNameColumn: detectCombinedName(headings) }; })}>{Object.keys(file.sheets).map((sheet) => <option key={sheet} value={sheet}>{sheet}</option>)}</select></label><label>Header row<select value={file.headerRow} onChange={(event) => setFile((current) => { if (!current) return current; const headerRow = Number(event.target.value); const headings = current.sheets[current.sheet][headerRow] ?? []; return { ...current, headerRow, columns: detectColumns(headings), dateColumn: detectDate(headings), employeeIdColumn: detectEmployeeId(headings), fileNumberColumn: detectFileNumber(headings), companyCodeColumn: detectCompanyCode(headings), combinedNameColumn: detectCombinedName(headings) }; })}>{file.sheets[file.sheet].slice(0, 30).map((row, index) => <option key={index} value={index}>Row {index + 1}: {row.filter(Boolean).slice(0, 3).join(" · ").slice(0, 90) || "(blank)"}</option>)}</select></label><label>Combined name (Last, First; if separate names are missing)<select value={file.combinedNameColumn} onChange={(event) => setFile((current) => current && ({ ...current, combinedNameColumn: Number(event.target.value) }))}><option value={-1}>Use Last name and First name</option>{(file.sheets[file.sheet][file.headerRow] ?? []).map((heading, index) => <option key={index} value={index}>{heading.trim() || `(unnamed column ${index + 1})`}</option>)}</select></label><label>Work date (if separate from In time)<select value={file.dateColumn} onChange={(event) => setFile((current) => current && ({ ...current, dateColumn: Number(event.target.value) }))}><option value={-1}>Date is included in In time</option>{(file.sheets[file.sheet][file.headerRow] ?? []).map((heading, index) => <option key={index} value={index}>{heading.trim() || `(unnamed column ${index + 1})`} · {String.fromCharCode(65 + index)}</option>)}</select></label><label>Employee ID (optional)<select value={file.employeeIdColumn} onChange={(event) => setFile((current) => current && ({ ...current, employeeIdColumn: Number(event.target.value) }))}><option value={-1}>Match by name</option>{(file.sheets[file.sheet][file.headerRow] ?? []).map((heading, index) => <option key={index} value={index}>{heading.trim() || `(unnamed column ${index + 1})`} · {String.fromCharCode(65 + index)}</option>)}</select></label><label>ADP File Number (for reimbursement search)<select value={file.fileNumberColumn} onChange={(event) => setFile((current) => current && ({ ...current, fileNumberColumn: Number(event.target.value) }))}><option value={-1}>No file number column</option>{(file.sheets[file.sheet][file.headerRow] ?? []).map((heading, index) => <option key={index} value={index}>{heading.trim() || `(unnamed column ${index + 1})`} · {String.fromCharCode(65 + index)}</option>)}</select></label><label>Company Code (optional)<select value={file.companyCodeColumn} onChange={(event) => setFile((current) => current && ({ ...current, companyCodeColumn: Number(event.target.value) }))}><option value={-1}>Use HNE</option>{(file.sheets[file.sheet][file.headerRow] ?? []).map((heading, index) => <option key={index} value={index}>{heading.trim() || `(unnamed column ${index + 1})`} · {String.fromCharCode(65 + index)}</option>)}</select></label>{fields.map((field) => <label key={field}>{fieldLabels[field]}<select value={file.columns[field]} onChange={(event) => setFile((current) => current && ({ ...current, columns: { ...current.columns, [field]: Number(event.target.value) } }))}><option value={-1}>Choose column</option>{(file.sheets[file.sheet][file.headerRow] ?? []).map((heading, index) => <option key={index} value={index}>{heading.trim() || `(unnamed column ${index + 1})`} · {String.fromCharCode(65 + index)}</option>)}</select></label>)}</div>{!validColumns(file) && <p role="alert">Match the date, time, hours, department, earnings code, and either both name columns or a combined Payroll Name column.</p>}{validColumns(file) && result.rows.length === 0 && <p role="alert">No timecard rows were found. Check the sheet, Payroll Name or separate name columns, Work date, and Hours columns.</p>}{validColumns(file) && result.invalid > 0 && <p role="alert">{result.invalid} rows could not be read. Check the mapping and data before saving or printing.</p>}</details>}
-      {file && <div className="timecard-status"><span>{result.rows.length.toLocaleString()} rows · {hoursLabel(total(result.rows))} hours</span><span>{result.pto} PTO rows excluded</span><span>{result.subtotals} subtotal lines skipped</span>{result.unassigned > 0 && <strong>{result.unassigned} work entries have no department and are included under Unassigned department.</strong>}{comparisonStatus === "loading" && <span>Looking up previous payroll hours…</span>}{comparisonStatus === "ready" && !firstPayroll && previousPayroll && <strong>To show the first ADP payroll, select it under “First payroll in the new system” on Timecard Comparisons.</strong>}{comparisonStatus === "error" && <strong>Saved payroll comparisons are unavailable. The time entries can still print.</strong>}{file.employeeIdColumn < 0 && <strong>No employee ID column found. Comparisons will match drivers by name.</strong>}{file.fileNumberColumn < 0 && <strong>No ADP File Number column is mapped. This upload will not refresh the Drug Test Reimbursement employee list.</strong>}{result.invalid > 0 && <strong>{result.invalid} rows need review before they can be included.</strong>}{supervisorStatus === "error" && <strong>Supervisor assignments could not be loaded; contract headings will show “Supervisor unavailable.”</strong>}{unassigned.length > 0 && <details className="timecard-unassigned"><summary>{unassigned.length} historical contract{unassigned.length === 1 ? " has" : "s have"} no supervisor assignment for these dates. Review contracts →</summary><p>These contracts may be completed now. Choose who supervised them during the dates in this file. This is separate from reviewing unreadable rows.</p>{unassigned.map(({contract,people}) => { const rows = people.flatMap((person) => person.rows); const dates = rows.map((row) => row.date).sort(); return <div className="timecard-unassigned-row" key={contract}><strong>{contract} · {dateLabel(dates[0])} – {dateLabel(dates[dates.length-1])}</strong><select aria-label={`Supervisor for ${contract}`} value={assignmentName[contract] || ""} onChange={(event) => { setAssignmentName((current) => ({ ...current, [contract]: event.target.value })); setAssignmentErrors((current) => ({ ...current, [contract]: "" })); }}><option value="">Choose supervisor</option>{knownSupervisors.map((name) => <option key={name} value={name}>{name}</option>)}</select><button type="button" disabled={!!assignmentSaving} onClick={() => void assignSupervisor(contract, rows)}>{assignmentSaving === contract ? "Saving…" : "Save assignment"}</button>{assignmentErrors[contract] && <span className="timecard-assignment-error" role="alert">{assignmentErrors[contract]}</span>}</div>; })}</details>}</div>}
+      {file && <details className="timecard-column-options" open={!validColumns(file) || directoryMissing > 0} key={`${file.name}-${file.sheet}-${file.headerRow}`}><summary>Match file columns {validColumns(file) ? "(review or change)" : "— action needed"}</summary><p>Select the sheet and header row, then match each required field to its column. The file stays in this browser tab.</p><div className="timecard-fields"><label>Sheet<select value={file.sheet} onChange={(event) => setFile((current) => { if (!current) return current; const sheet = event.target.value; const headerRow = 0; const headings = current.sheets[sheet]?.[headerRow] ?? []; return { ...current, sheet, headerRow, columns: detectColumns(headings), dateColumn: detectDate(headings), noteColumn: detectNotes(headings), employeeIdColumn: detectEmployeeId(headings), fileNumberColumn: detectFileNumber(headings), companyCodeColumn: detectCompanyCode(headings), combinedNameColumn: detectCombinedName(headings) }; })}>{Object.keys(file.sheets).map((sheet) => <option key={sheet} value={sheet}>{sheet}</option>)}</select></label><label>Header row<select value={file.headerRow} onChange={(event) => setFile((current) => { if (!current) return current; const headerRow = Number(event.target.value); const headings = current.sheets[current.sheet][headerRow] ?? []; return { ...current, headerRow, columns: detectColumns(headings), dateColumn: detectDate(headings), noteColumn: detectNotes(headings), employeeIdColumn: detectEmployeeId(headings), fileNumberColumn: detectFileNumber(headings), companyCodeColumn: detectCompanyCode(headings), combinedNameColumn: detectCombinedName(headings) }; })}>{file.sheets[file.sheet].slice(0, 30).map((row, index) => <option key={index} value={index}>Row {index + 1}: {row.filter(Boolean).slice(0, 3).join(" · ").slice(0, 90) || "(blank)"}</option>)}</select></label><label>Combined name (Last, First; if separate names are missing)<select value={file.combinedNameColumn} onChange={(event) => setFile((current) => current && ({ ...current, combinedNameColumn: Number(event.target.value) }))}><option value={-1}>Use Last name and First name</option>{(file.sheets[file.sheet][file.headerRow] ?? []).map((heading, index) => <option key={index} value={index}>{heading.trim() || `(unnamed column ${index + 1})`}</option>)}</select></label><label>Work date (if separate from In time)<select value={file.dateColumn} onChange={(event) => setFile((current) => current && ({ ...current, dateColumn: Number(event.target.value) }))}><option value={-1}>Date is included in In time</option>{(file.sheets[file.sheet][file.headerRow] ?? []).map((heading, index) => <option key={index} value={index}>{heading.trim() || `(unnamed column ${index + 1})`} · {String.fromCharCode(65 + index)}</option>)}</select></label><label>Employee ID (optional)<select value={file.employeeIdColumn} onChange={(event) => setFile((current) => current && ({ ...current, employeeIdColumn: Number(event.target.value) }))}><option value={-1}>Match by name</option>{(file.sheets[file.sheet][file.headerRow] ?? []).map((heading, index) => <option key={index} value={index}>{heading.trim() || `(unnamed column ${index + 1})`} · {String.fromCharCode(65 + index)}</option>)}</select></label><label>ADP File Number (or HNE Position ID)<select value={file.fileNumberColumn} onChange={(event) => setFile((current) => current && ({ ...current, fileNumberColumn: Number(event.target.value) }))}><option value={-1}>Use HNE Position ID if available</option>{(file.sheets[file.sheet][file.headerRow] ?? []).map((heading, index) => <option key={index} value={index}>{heading.trim() || `(unnamed column ${index + 1})`} · {String.fromCharCode(65 + index)}</option>)}</select></label><label>Company Code (optional)<select value={file.companyCodeColumn} onChange={(event) => setFile((current) => current && ({ ...current, companyCodeColumn: Number(event.target.value) }))}><option value={-1}>Use HNE</option>{(file.sheets[file.sheet][file.headerRow] ?? []).map((heading, index) => <option key={index} value={index}>{heading.trim() || `(unnamed column ${index + 1})`} · {String.fromCharCode(65 + index)}</option>)}</select></label>{fields.map((field) => <label key={field}>{fieldLabels[field]}<select value={file.columns[field]} onChange={(event) => setFile((current) => current && ({ ...current, columns: { ...current.columns, [field]: Number(event.target.value) } }))}><option value={-1}>Choose column</option>{(file.sheets[file.sheet][file.headerRow] ?? []).map((heading, index) => <option key={index} value={index}>{heading.trim() || `(unnamed column ${index + 1})`} · {String.fromCharCode(65 + index)}</option>)}</select></label>)}</div>{!validColumns(file) && <p role="alert">Match the date, time, hours, department, earnings code, and either both name columns or a combined Payroll Name column.</p>}{validColumns(file) && result.rows.length === 0 && <p role="alert">No timecard rows were found. Check the sheet, Payroll Name or separate name columns, Work date, and Hours columns.</p>}{validColumns(file) && result.invalid > 0 && <p role="alert">{result.invalid} rows could not be read. Check the mapping and data before saving or printing.</p>}</details>}
+      {file && <div className="timecard-status"><span>{result.rows.length.toLocaleString()} rows · {hoursLabel(total(result.rows))} hours</span><span>{result.pto} PTO rows excluded</span><span>{result.subtotals} subtotal lines skipped</span>{result.unassigned > 0 && <strong>{result.unassigned} work entries have no department and are included under Unassigned department.</strong>}{comparisonStatus === "loading" && <span>Looking up previous payroll hours…</span>}{comparisonStatus === "ready" && !firstPayroll && previousPayroll && <strong>To show the first ADP payroll, select it under “First payroll in the new system” on Timecard Comparisons.</strong>}{comparisonStatus === "error" && <strong>Saved payroll comparisons are unavailable. The time entries can still print.</strong>}{file.employeeIdColumn < 0 && <strong>No employee ID column found. Comparisons will match drivers by name.</strong>}{directoryMissing > 0 ? <strong role="alert">{directoryMissing} employee{directoryMissing === 1 ? "" : "s"} lack an ADP File Number or recognized HNE Position ID. Correct the column mapping to refresh everyone in Drug Test Reimbursement.</strong> : result.directoryRows.length > 0 && <span>ADP employee IDs recognized for Drug Test Reimbursement.</span>}{result.invalid > 0 && <strong>{result.invalid} rows need review before they can be included.</strong>}{supervisorStatus === "error" && <strong>Supervisor assignments could not be loaded; contract headings will show “Supervisor unavailable.”</strong>}{unassigned.length > 0 && <details className="timecard-unassigned"><summary>{unassigned.length} historical contract{unassigned.length === 1 ? " has" : "s have"} no supervisor assignment for these dates. Review contracts →</summary><p>These contracts may be completed now. Choose who supervised them during the dates in this file. This is separate from reviewing unreadable rows.</p>{unassigned.map(({contract,people}) => { const rows = people.flatMap((person) => person.rows); const dates = rows.map((row) => row.date).sort(); return <div className="timecard-unassigned-row" key={contract}><strong>{contract} · {dateLabel(dates[0])} – {dateLabel(dates[dates.length-1])}</strong><select aria-label={`Supervisor for ${contract}`} value={assignmentName[contract] || ""} onChange={(event) => { setAssignmentName((current) => ({ ...current, [contract]: event.target.value })); setAssignmentErrors((current) => ({ ...current, [contract]: "" })); }}><option value="">Choose supervisor</option>{knownSupervisors.map((name) => <option key={name} value={name}>{name}</option>)}</select><button type="button" disabled={!!assignmentSaving} onClick={() => void assignSupervisor(contract, rows)}>{assignmentSaving === contract ? "Saving…" : "Save assignment"}</button>{assignmentErrors[contract] && <span className="timecard-assignment-error" role="alert">{assignmentErrors[contract]}</span>}</div>; })}</details>}</div>}
       {file && result.invalid > 0 && <details className="timecard-invalid-review"><summary>Review {result.invalid} unreadable rows before saving →</summary><p>These rows are separate from the supervisor assignments. Subtotal lines are skipped automatically; these rows still need review. Excluding them removes their hours from this report and its saved comparison.</p><div className="table-scroll"><table className="data-table"><thead><tr><th>File row</th><th>Reason</th><th>Employee</th><th>Contract</th><th>Work date</th><th>Hours</th></tr></thead><tbody>{result.invalidRows.slice(0, 100).map((row) => <tr key={row.line}><td>{row.line}</td><td>{row.reason}</td><td>{row.name || "—"}</td><td>{row.contract || "—"}</td><td>{row.date || "—"}</td><td>{row.hours || "—"}</td></tr>)}</tbody></table></div>{result.invalid > 100 && <p>Showing the first 100 rows. Correct the source file to review the rest.</p>}<label className="timecard-exclude-confirm"><input type="checkbox" checked={excludeUnreadable} onChange={(event) => setExcludeUnreadable(event.target.checked)} /> I reviewed these rows and want to exclude all {result.invalid} unreadable rows from this payroll packet and saved totals.</label></details>}
     </details>;
   return <div className="report-stack timecard-stack" id="saved-payroll">
@@ -367,6 +414,7 @@ export default function TimecardPacket({ reprintMode = false }: { reprintMode?: 
     {!reprintMode && uploadControls}
     <div className="no-print">{loadingSaved && <p role="status">Opening saved timecards…</p>}{savedError && <p className="alert alert-error" role="alert">{savedError}</p>}</div>
 
+    {!savedPacket && ready && confirmedPayrollName ? <TimecardComparisons entries={historyEntries} dailyEntries={dailyEntries} detailRows={detailRows} directoryRows={result.directoryRows} start={periodStart} end={periodEnd} sourceName={file?.name || "Timecard report"} payrollName={confirmedPayrollName} onSaved={refreshSavedReports} /> : !savedPacket && ready && <section className="panel no-print timecard-comparisons"><h2>Save and compare payrolls</h2><p>Enter the payroll name or number above, such as #47. The uploaded timecards will save automatically; wait for the saved confirmation before closing this page.</p></section>}
     {ready && <section className="panel no-print">
       <h2>Pull the original payroll report</h2>
       <p>The same timecard layout as the first payroll run, with previous hours, current hours, and the difference for each driver and contract.</p>
@@ -375,9 +423,9 @@ export default function TimecardPacket({ reprintMode = false }: { reprintMode?: 
         <label>Supervisor<select value={selectedSupervisor} disabled={supervisorStatus !== "ready"} onChange={(event) => { setSelectedSupervisor(event.target.value); setSelectedContract(""); }}><option value="">All supervisors</option>{packetSupervisors.map((name) => <option key={name} value={name}>{name}</option>)}</select></label>
         <label>Contract<select value={selectedContract} onChange={(event) => setSelectedContract(event.target.value)}><option value="">All contracts</option>{eligibleContracts.filter(({ contract, people }) => !selectedSupervisor || supervisorsFor(contract, people.flatMap((person) => person.rows)).includes(selectedSupervisor)).map(({ contract }) => <option key={contract} value={contract}>{contract === unassignedDepartment ? "Unassigned department" : contract}</option>)}</select></label>
       </div>
-      {comparisonStatus === "loading" && <p role="status">Loading comparison hours…</p>}
-      {comparisonStatus === "error" && <p role="alert">Comparison hours could not be loaded. Try opening this payroll again before printing.</p>}
-      {comparisonStatus === "ready" && !previousPayroll && <p>No previous payroll is available. Choose a saved comparison payroll above.</p>}
+      {comparisonStatus === "loading" && <p role="status">Loading previous hours… Wait for the comparison if you need previous totals; current timecards can print now.</p>}
+      {comparisonStatus === "error" && <p role="alert">Comparison hours could not be loaded. You can still print the current timecards; previous hours will be omitted.</p>}
+      {comparisonStatus === "ready" && !previousPayroll && <p>No previous payroll is available. Choose a saved comparison payroll above, or print the current timecards.</p>}
       {!printContracts.length && <p>No contracts match this selection.</p>}
     </section>}
     {ready && excludedRows.length > 0 && <details className="panel no-print timecard-excluded-rows">
@@ -386,16 +434,19 @@ export default function TimecardPacket({ reprintMode = false }: { reprintMode?: 
       <button type="button" className="primary-link" onClick={downloadExcludedRows}>Download excluded timecards (.xlsx)</button>
       <div className="table-scroll"><table className="data-table"><thead><tr><th>Work date</th><th>Driver</th><th>Contract</th><th>Time in</th><th>Time out</th><th>Hours</th></tr></thead><tbody>{excludedRows.map((row, index) => <tr key={`${row.contract}-${row.employeeId}-${row.date}-${row.inTime}-${index}`}><td>{dateLabel(row.date)}</td><td>{row.first} {row.last}</td><td>{row.contract}</td><td>{clock(row.inTime)}</td><td>{clock(row.outTime)}</td><td>{hoursLabel(row.hundredths)}</td></tr>)}</tbody></table></div>
     </details>}
-    <section className="panel timecard-actions no-print"><button className="primary-link" disabled={!ready || !printContracts.length || supervisorStatus === "loading" || comparisonStatus !== "ready" || !previousPayroll} onClick={() => window.print()}>Print payroll report with timecards</button><span>{ready ? `${printContracts.length} contracts. Each starts on a new page. 030512, 01SHDR, and 011VAN are omitted from this packet.` : "Choose one report. All rows must be readable before printing."}</span></section>
+    <section className="panel timecard-actions no-print"><button className="primary-link" disabled={!ready || !printContracts.length} onClick={() => window.print()}>Print payroll report with timecards</button><span>{ready ? `${printContracts.length} contracts. Each starts on a new page. 030512, 01SHDR, and 011VAN are omitted from this packet.` : "Choose one report. All rows must be readable before printing."}</span></section>
 
-    {ready && <div className="timecard-packet"><div className="timecard-screen-heading no-print"><h2>Packet preview</h2><p>Check the hours and contract assignments before printing the packet. “Not matched” means no unambiguous previous total was found; no change is calculated for that entry.</p></div>{printContracts.map(({ contract, people }) => {
-      const contractRows = people.flatMap((person) => person.rows);
-      const supervisors = supervisorsFor(contract, contractRows);
-      return <section className="timecard-contract" key={contract}><header><div><h2>{contract === unassignedDepartment ? "Unassigned department" : `Contract ${contract}`}</h2><span>{payrollName.trim() ? `${payrollName.trim()} · ` : ""}{dateLabel(periodStart)} – {dateLabel(periodEnd)}</span></div><div className="timecard-supervisor-heading"><span>{approvedWithoutSupervisor.has(contract.trim().toUpperCase()) && !supervisors.length ? "No supervisor required" : `Supervisor${supervisors.length === 1 ? "" : "s"}`}</span><strong>{supervisors.length ? supervisors.join(", ") : approvedWithoutSupervisor.has(contract.trim().toUpperCase()) ? "Approved" : supervisorStatus === "loading" ? "Loading…" : supervisorStatus === "error" ? "Unavailable" : "Not assigned"}</strong><small>{people.length} employees</small></div></header>
-        <div className="timecard-contract-totals"><div className="timecard-contract-hours"><strong>Contract hours</strong><HoursInline current={total(contractRows)} currentName={payrollName.trim() || "this report"} previous={previousPayroll ? { name: previousPayroll.payroll_name, hours: savedHours(previousPayroll, contract) } : null} /></div></div>
-        {people.map((person) => <div className="timecard-person" key={person.name}><h3><span className="timecard-driver-name">{person.name}</span><HoursInline current={total(person.rows)} currentName={payrollName.trim() || "this report"} previous={previousPayroll ? { name: previousPayroll.payroll_name, hours: savedHours(previousPayroll, contract, person.employeeId, person.name) } : null} /></h3><TimecardRows rows={person.rows} /></div>)}
-        <footer><span>Reviewed by: ____________________ &nbsp; Date: ______________</span></footer>
-      </section>;
+    {ready && <div className="timecard-packet"><div className="timecard-screen-heading no-print"><h2>Packet preview</h2><p>Check hours and contract assignments before printing. “Not matched” means no unambiguous previous total was found.</p></div>{printContracts.flatMap(({ contract, people })=>{
+      const contractRows = people.flatMap(person=>person.rows);
+      const supervisors = supervisorsFor(contract,contractRows);
+      const contractPages = paginateContractPeople(people);
+      return contractPages.map((parts,pageIndex)=><section className="timecard-contract timecard-numbered-sheet" key={`${contract}-page-${pageIndex}`}>
+        <div className="timecard-sheet-page-number">Page {pageIndex+1}</div>
+        <header><div><h2>{contract === unassignedDepartment ? "Unassigned department" : `Contract ${contract}`}{pageIndex>0?" (continued)":""}</h2><span>{payrollName.trim() ? `${payrollName.trim()} · ` : ""}{dateLabel(periodStart)} – {dateLabel(periodEnd)}</span></div><div className="timecard-supervisor-heading"><span>{approvedWithoutSupervisor.has(contract.trim().toUpperCase()) && !supervisors.length ? "No supervisor required" : `Supervisor${supervisors.length===1?"":"s"}`}</span><strong>{supervisors.length?supervisors.join(", "):approvedWithoutSupervisor.has(contract.trim().toUpperCase())?"Approved":supervisorStatus==="loading"?"Loading…":supervisorStatus==="error"?"Unavailable":"Not assigned"}</strong><small>{people.length} employees</small></div></header>
+        {pageIndex===0&&<div className="timecard-contract-totals"><div className="timecard-contract-hours"><strong>Contract hours</strong><HoursInline current={total(contractRows)} currentName={payrollName.trim()||"this report"} previous={previousPayroll?{name:previousPayroll.payroll_name,hours:savedHours(previousPayroll,contract)}:null}/></div></div>}
+        {parts.map((part,index)=><div className="timecard-person" key={`${part.person.employeeId}-${index}`}><h3><span className="timecard-driver-name">{part.person.name}{part.continued?" (continued)":""}</span><HoursInline current={total(part.person.rows)} currentName={payrollName.trim()||"this report"} previous={previousPayroll?{name:previousPayroll.payroll_name,hours:savedHours(previousPayroll,contract,part.person.employeeId,part.person.name)}:null}/></h3><TimecardRows rows={part.rows}/></div>)}
+        {pageIndex===contractPages.length-1&&<footer><span>Reviewed by: ____________________ &nbsp; Date: ______________</span></footer>}
+      </section>);
     })}</div>}
     <details className="panel no-print timecard-reprint-panel">
       <summary>Reprint a saved payroll</summary>
@@ -409,7 +460,7 @@ export default function TimecardPacket({ reprintMode = false }: { reprintMode?: 
 
     {reprintMode && uploadControls}
 
-    {!savedPacket && ready && confirmedPayrollName ? <TimecardComparisons entries={historyEntries} dailyEntries={dailyEntries} detailRows={detailRows} start={periodStart} end={periodEnd} sourceName={file?.name || "Timecard report"} payrollName={confirmedPayrollName} /> : !savedPacket && ready && <section className="panel no-print timecard-comparisons"><h2>Save and compare payrolls</h2><p>Enter the payroll name or number above, such as #47. The uploaded timecards will save automatically; wait for the saved confirmation before closing this page.</p></section>}
+
 
   </div>;
 }

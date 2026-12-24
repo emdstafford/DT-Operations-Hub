@@ -639,10 +639,8 @@ button, input { font: inherit; }
   @page timecard {
     size: letter portrait;
     margin: .5in;
-    @top-left {
-      content: "Page " counter(page);
-      font: 8pt Arial, sans-serif;
-    }
+    @top-left { content: none; }
+    @top-right { content: none; }
   }
   .timecard-page .timecard-packet{display:block}
   .timecard-page{width:100%;margin:0;padding:0}
@@ -991,7 +989,7 @@ button, input { font: inherit; }
 
 .holiday-print-title,.holiday-print-all{display:none}
 @media print{
- body *{visibility:hidden!important}
+ body:has(#holiday-review-print) *{visibility:hidden!important}
  #holiday-review-print,#holiday-review-print *{visibility:visible!important}
  #holiday-review-print{position:absolute;inset:0 auto auto 0;width:100%;margin:0!important;padding:0!important;border:0!important;box-shadow:none!important}
  #holiday-review-print .holiday-print-title{display:block!important;margin:0 0 12px;padding:0 0 9px;border-bottom:2px solid #153657}
@@ -1020,3 +1018,15 @@ button, input { font: inherit; }
 }
 
 .drug-test-period-fields{display:flex;align-items:end;gap:12px;flex-wrap:wrap;padding:16px 18px}.drug-test-period-fields label,.drug-test-manual-add form label{display:grid;gap:5px;color:var(--navy);font-size:.75rem;font-weight:800}.drug-test-period-fields input,.drug-test-manual-add input{min-height:38px;max-width:220px;border:1px solid var(--line);border-radius:6px;padding:7px 9px;color:var(--ink);background:#fff}.drug-test-period-fields button{border:0}.drug-test-manual-add{margin:12px 18px 16px;border:1px solid var(--line);border-radius:8px;background:#fff}.drug-test-manual-add>summary{padding:12px 14px;color:var(--navy);font-size:.82rem;font-weight:800;cursor:pointer}.drug-test-manual-add form{display:flex;align-items:end;gap:10px;flex-wrap:wrap;padding:0 14px 14px}.drug-test-manual-add form input{min-width:150px}.drug-test-manual-add form button{border:0}.drug-test-tool .payroll-result-heading>button{flex:none}@media(max-width:650px){.drug-test-period-fields{align-items:stretch}.drug-test-period-fields label,.drug-test-period-fields input,.drug-test-period-fields button{width:100%;max-width:none}.drug-test-manual-add form label,.drug-test-manual-add form input,.drug-test-manual-add form button{width:100%;max-width:none}}
+
+/* Payroll timecard sheets use contract-local numbering, not browser page counters. */
+.timecard-sheet-page-number{display:none}
+@media print{
+ .timecard-page .timecard-packet{display:block!important}
+ .timecard-page .timecard-numbered-sheet{display:block;position:relative;page:timecard;break-before:auto!important;break-after:page!important;page-break-after:always!important;border:0;border-radius:0;padding:0;margin:0;background:#fff;box-shadow:none}
+ .timecard-page .timecard-numbered-sheet:last-child{break-after:auto!important;page-break-after:auto!important}
+ .timecard-page .timecard-sheet-page-number{display:block;text-align:right;margin:0 0 4pt;font:700 9pt Arial,sans-serif;color:#123b61}
+ .timecard-page .timecard-numbered-sheet .timecard-person{break-inside:avoid;page-break-inside:avoid}
+ .timecard-page .timecard-numbered-sheet .timecard-person h3{break-after:avoid}
+ .timecard-page .timecard-numbered-sheet tr{break-inside:avoid;page-break-inside:avoid}
+}
