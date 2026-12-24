@@ -639,8 +639,10 @@ button, input { font: inherit; }
   @page timecard {
     size: letter portrait;
     margin: .5in;
-    @top-left { content: none; }
-    @top-right { content: none; }
+    @top-right {
+      content: "Page " counter(page);
+      font: 8pt Arial, sans-serif;
+    }
   }
   .timecard-page .timecard-packet{display:block}
   .timecard-page{width:100%;margin:0;padding:0}
@@ -1019,39 +1021,11 @@ button, input { font: inherit; }
 
 .drug-test-period-fields{display:flex;align-items:end;gap:12px;flex-wrap:wrap;padding:16px 18px}.drug-test-period-fields label,.drug-test-manual-add form label{display:grid;gap:5px;color:var(--navy);font-size:.75rem;font-weight:800}.drug-test-period-fields input,.drug-test-manual-add input{min-height:38px;max-width:220px;border:1px solid var(--line);border-radius:6px;padding:7px 9px;color:var(--ink);background:#fff}.drug-test-period-fields button{border:0}.drug-test-manual-add{margin:12px 18px 16px;border:1px solid var(--line);border-radius:8px;background:#fff}.drug-test-manual-add>summary{padding:12px 14px;color:var(--navy);font-size:.82rem;font-weight:800;cursor:pointer}.drug-test-manual-add form{display:flex;align-items:end;gap:10px;flex-wrap:wrap;padding:0 14px 14px}.drug-test-manual-add form input{min-width:150px}.drug-test-manual-add form button{border:0}.drug-test-tool .payroll-result-heading>button{flex:none}@media(max-width:650px){.drug-test-period-fields{align-items:stretch}.drug-test-period-fields label,.drug-test-period-fields input,.drug-test-period-fields button{width:100%;max-width:none}.drug-test-manual-add form label,.drug-test-manual-add form input,.drug-test-manual-add form button{width:100%;max-width:none}}
 
-/* Payroll timecard sheets use contract-local numbering, not browser page counters. */
-.timecard-sheet-page-number{display:none}
-@media print{
- .timecard-page .timecard-packet{display:block!important}
- .timecard-page .timecard-numbered-sheet{display:block;position:relative;page:timecard;break-before:auto!important;break-after:page!important;page-break-after:always!important;border:0;border-radius:0;padding:0;margin:0;background:#fff;box-shadow:none}
- .timecard-page .timecard-numbered-sheet:last-child{break-after:auto!important;page-break-after:auto!important}
- .timecard-page .timecard-sheet-page-number{display:block;text-align:right;margin:0 0 4pt;font:700 9pt Arial,sans-serif;color:#123b61}
- .timecard-page .timecard-numbered-sheet .timecard-person{break-inside:avoid;page-break-inside:avoid}
- .timecard-page .timecard-numbered-sheet .timecard-person h3{break-after:avoid}
- .timecard-page .timecard-numbered-sheet tr{break-inside:avoid;page-break-inside:avoid}
-}
 
-/* Fit multiple drivers per contract-local sheet without shrinking the text.
-   Keep these vertical dimensions in sync with paginateContractPeople. */
+/* Let the browser flow driver timecard rows across physical pages naturally.
+   Preserve the report's original typography, column widths and note treatment. */
 @media print{
- .timecard-page .timecard-numbered-sheet{font-size:8pt;line-height:10pt}
- .timecard-page .timecard-numbered-sheet>header{padding-bottom:4pt;align-items:flex-end}
- .timecard-page .timecard-numbered-sheet>header h2{font-size:12pt;line-height:14pt;margin:0 0 2pt}
- .timecard-page .timecard-numbered-sheet>header span,
- .timecard-page .timecard-numbered-sheet .timecard-supervisor-heading small{font-size:8pt;line-height:10pt}
- .timecard-page .timecard-numbered-sheet .timecard-supervisor-heading{gap:0}
- .timecard-page .timecard-numbered-sheet .timecard-supervisor-heading strong{font-size:9pt;line-height:11pt}
- .timecard-page .timecard-numbered-sheet .timecard-sheet-page-number{font-size:9pt;line-height:10pt;margin:0 0 2pt}
- .timecard-page .timecard-numbered-sheet .timecard-contract-totals{margin-top:3pt}
- .timecard-page .timecard-numbered-sheet .timecard-contract-hours{flex-wrap:wrap;gap:3pt 10pt;padding:2pt 4pt;font-size:8pt;line-height:10pt}
- .timecard-page .timecard-numbered-sheet .timecard-person{margin-top:4pt;break-inside:avoid;page-break-inside:avoid}
- .timecard-page .timecard-numbered-sheet .timecard-person h3{font-size:8pt;line-height:10pt;margin:0 0 1pt;padding:2pt 4pt;gap:2pt 8pt;flex-wrap:wrap}
- .timecard-page .timecard-numbered-sheet .timecard-driver-name{white-space:normal;overflow-wrap:anywhere}
- .timecard-page .timecard-numbered-sheet .timecard-compare-inline{gap:2pt 8pt;line-height:10pt;flex-wrap:wrap}
- .timecard-page .timecard-numbered-sheet .timecard-period{overflow:visible}
- .timecard-page .timecard-numbered-sheet .timecard-detail-table{font-size:8pt;line-height:10pt;border-collapse:collapse}
- .timecard-page .timecard-numbered-sheet .timecard-detail-table th,
- .timecard-page .timecard-numbered-sheet .timecard-detail-table td{font-size:8pt;line-height:10pt;padding:1.25pt 3pt!important}
- .timecard-page .timecard-numbered-sheet .timecard-detail-table .timecard-note-cell{white-space:pre-wrap;overflow:visible;overflow-wrap:anywhere;text-overflow:clip}
- .timecard-page .timecard-numbered-sheet footer{font-size:8pt;line-height:10pt;margin-top:4pt;padding-top:3pt}
+ .timecard-page .timecard-person,.timecard-page .timecard-period{break-inside:auto;page-break-inside:auto}
+ .timecard-page .timecard-period{overflow:visible}
+ .timecard-page .timecard-detail-table tr{break-inside:avoid;page-break-inside:avoid}
 }
