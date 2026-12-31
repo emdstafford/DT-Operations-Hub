@@ -57,7 +57,8 @@ export default function AuthGate({ children }: { children: React.ReactNode }) {
       const isReportManagementPath = reportManagementPaths.some((path) => pathname === path || pathname.startsWith(`${path}/`));
       const isTechInvoicePath = pathname === "/tech-invoices" || pathname.startsWith("/tech-invoices/");
       const isUserManagementPath = pathname === "/admin/users" || pathname.startsWith("/admin/users/");
-      const isLimitedOperationsPath = pathname === "/"
+      const isLimitedOperationsPath = pathname === "/help"
+        || pathname === "/"
         || pathname === "/contracts"
         || pathname.startsWith("/contracts/")
         || pathname === "/fuel"
@@ -75,7 +76,7 @@ export default function AuthGate({ children }: { children: React.ReactNode }) {
         if (active) router.replace("/login?error=not-approved");
       } else if (pathname === "/login") {
         router.replace(role === "dashboard_fuel_viewer" ? "/fuel" : canUseOperations ? "/" : canUseFuel ? "/fuel" : canUsePayroll ? "/payroll" : "/tech-invoices");
-      } else if (pathname === "/auth/callback" || pathname === "/account/password") {
+      } else if (pathname === "/help" || pathname === "/auth/callback" || pathname === "/account/password") {
         // Every approved employee can set a password, including tool-only users.
         return;
       } else if (isUserManagementPath && role !== "admin") {
@@ -108,7 +109,8 @@ export default function AuthGate({ children }: { children: React.ReactNode }) {
   }, [isPublic, pathname, router]);
 
   const isLimitedOperationsUser = operationsRole === limitedOperationsRole;
-  const isLimitedOperationsPath = pathname === "/"
+  const isLimitedOperationsPath = pathname === "/help"
+    || pathname === "/"
     || pathname === "/contracts"
     || pathname.startsWith("/contracts/")
     || pathname === "/fuel"
