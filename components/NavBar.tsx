@@ -124,6 +124,7 @@ export default function NavBar({ operationsRole, payrollAccess, fuelAccess, tech
           <Link className={pathname.startsWith("/admin/users")?"active":""} href="/admin/users">User access</Link>
          </div>}
         </div>}
+        <Link className={pathname === "/help" ? "active" : ""} href={pathname === "/help" ? "/help" : "/help?from="+encodeURIComponent(pathname)} title="Find step-by-step instructions for this page">Help &amp; Knowledge Center</Link>
       </nav>
       <div className="sidebar-user">
         <div className="header-status"><span className="status-dot" /><span>{employee || "DT Express employee"}</span></div>

@@ -1,0 +1,70 @@
+.dt-help {max-width: 1420px; margin-inline:auto; --help-blue:#174d80; --help-ink:#172f45; --help-line:#dce5ed; --help-bg:#f5f8fb;}
+.dt-help h1,.dt-help h2,.dt-help h3{color:var(--help-ink);margin:0;letter-spacing:-.025em}
+.dt-help h1{font-size:clamp(1.8rem,3.3vw,2.55rem);line-height:1.12}
+.dt-help h2{font-size:1.25rem;line-height:1.3}
+.dt-help h3{font-size:1rem}
+.dt-help p{margin:.4rem 0;line-height:1.55}
+.help-heading,.help-browse-head,.help-article-top,.help-doc-row{display:flex;justify-content:space-between;gap:16px;align-items:center}
+.help-heading{margin-bottom:22px}
+.dt-help button,.dt-help input,.dt-help select,.dt-help textarea{font:inherit}
+.dt-help input:not([type=checkbox]),.dt-help textarea,.dt-help select{box-sizing:border-box;border:1px solid #abbccc;border-radius:8px;background:white;color:#172f45;padding:11px 12px;min-width:0;width:100%;outline-offset:3px}
+.dt-help button:focus-visible,.dt-help a:focus-visible{outline:3px solid #286daf;outline-offset:3px}
+.dt-help button:disabled{opacity:.5;cursor:not-allowed}
+.help-button,.help-outline,.help-text-btn{border-radius:8px;padding:10px 15px;font-weight:650!important;cursor:pointer;white-space:nowrap}
+.help-button{background:#174d80;color:white;border:1px solid #174d80}
+.help-outline{background:white;border:1px solid #b1c0cd;color:#174d80}
+.help-text-btn{background:none;border:0;color:#174d80;padding:4px 0}
+.help-ask{background:linear-gradient(125deg,#e9f4fc,#f8fbfd);border:1px solid #bed5e8;border-radius:15px;padding:24px;margin-bottom:26px}
+.help-ask-title{display:flex;gap:12px;align-items:center}
+.help-spark{display:grid;place-items:center;background:#174d80;color:white;border-radius:10px;width:42px;height:42px;font-size:24px;flex-shrink:0}
+.help-search-line{display:flex;gap:10px;margin:16px 0 6px}
+.help-muted,.help-source,.help-browse-head p,.help-guide-card small,.help-doc-row p{font-size:.85rem;color:#526a7e}
+.help-examples,.help-tabs,.help-actions,.help-source-links{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
+.help-examples button,.help-tabs button,.help-source-links button{background:#fff;border:1px solid #b9cddd;border-radius:8px;padding:8px 11px;color:#174d80;cursor:pointer;text-align:left}
+.help-tabs button.chosen{background:#174d80;color:white;border-color:#174d80}
+.help-answer{background:white;border:1px solid var(--help-line);border-radius:10px;margin-top:18px;padding:18px}
+.help-answer-text{white-space:pre-wrap;line-height:1.6;margin:8px 0}
+.help-source-links{align-items:center}
+.help-browse{margin-top:25px}
+.help-browse-head{margin-bottom:12px}
+.help-search-label{width:min(100%,340px)}
+.help-layout{display:grid;grid-template-columns:minmax(260px,1fr) minmax(0,1.65fr);gap:18px;margin-top:18px;align-items:start}
+.help-list{display:grid;gap:9px}
+.help-guide-card{border:1px solid var(--help-line);border-radius:10px;background:#fff;color:var(--help-ink);display:grid;grid-template-columns:38px 1fr 14px;gap:12px;align-items:start;padding:15px;text-align:left;width:100%;cursor:pointer}
+.help-guide-card:hover,.help-guide-card.selected{border-color:#3375aa;background:#f0f7fd}
+.help-guide-card strong,.help-guide-card small,.help-guide-card span span{display:block}
+.help-guide-card strong{font-size:1rem;line-height:1.35;margin:4px 0}
+.help-guide-card span span{font-size:.86rem;color:#536a7c;line-height:1.4}
+.help-icon{display:grid;place-items:center;width:36px;height:36px;border-radius:8px;background:#ebf3fa;color:#174d80;font-size:20px}
+.help-chevron{font-size:22px;color:#527692}
+.help-article,.help-empty,.help-manager,.help-request,.help-state{padding:22px;border-radius:13px}
+.help-article{scroll-margin-top:20px}
+.help-article h2{margin-top:7px;font-size:1.55rem}
+.help-tag{font-size:.78rem;font-weight:650;color:#174d80}
+.help-tool-link{display:inline-block;color:#174d80;font-weight:650;margin:10px 0}
+.help-progress{display:grid;grid-template-columns:1fr auto;align-items:center;gap:7px;margin:20px 0}
+.help-progress progress{grid-column:1/-1;width:100%;height:10px;accent-color:#208363}
+.help-steps{padding-left:24px;margin:18px 0;list-style:decimal}
+.help-steps li{padding:10px 0 10px 4px;line-height:1.6;border-bottom:1px solid #e7edf2}
+.help-steps label{display:flex;gap:10px;align-items:flex-start;font-weight:400}
+.help-steps input,.help-check input{width:19px;height:19px;flex-shrink:0;accent-color:#208363;margin-top:3px}
+.help-steps li::marker{font-weight:700;color:#174d80}
+.help-verify,.help-stop,.help-warning{padding:13px 15px;border-radius:8px;margin:14px 0!important}
+.help-verify{background:#e9f7ef;border-left:4px solid #25805a}
+.help-stop,.help-warning{background:#fff5e2;border-left:4px solid #b77b20;color:#64450e}
+.help-empty{min-height:210px;display:grid;align-content:center;justify-items:center;text-align:center;background:#f9fbfd;color:#526a7e}
+.help-empty span{font-size:38px;color:#8ba9be}
+.help-source{border-top:1px solid var(--help-line);padding-top:12px}
+.help-source a{color:#174d80;text-decoration:underline}
+.help-request,.help-manager{margin-top:25px;display:grid;gap:12px}
+.help-request button{justify-self:start}
+.help-editor-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.help-manager label:not(.help-check){display:grid;gap:5px;color:#243f54;font-size:.9rem;font-weight:600}
+.help-check{display:flex;align-items:start;gap:9px;line-height:1.5}
+.help-doc-row{border-top:1px solid var(--help-line);padding:12px 0}
+.help-doc-row>div{flex:1}
+.help-sr{position:absolute;width:1px;height:1px;padding:0;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap}
+.help-print-only{display:none}
+@media(max-width:900px){.help-layout{grid-template-columns:1fr}.help-empty{min-height:120px}.help-article{grid-row:1}.help-heading,.help-browse-head{align-items:flex-start;flex-direction:column}.help-search-label{width:100%}}
+@media(max-width:600px){.help-ask,.help-article,.help-manager{padding:16px}.help-search-line{flex-direction:column}.help-editor-grid{grid-template-columns:1fr}.help-article-top,.help-doc-row{flex-wrap:wrap}.help-button,.help-outline{white-space:normal}.help-guide-card{grid-template-columns:30px 1fr 12px;padding:12px}.help-icon{width:30px;height:30px}}
+@media print{body:has(.dt-help) .site-header,body:has(.dt-help) .dt-help .no-print,body:has(.dt-help) .help-ask,body:has(.dt-help) .help-browse{display:none!important}body:has(.dt-help) .app-frame,body:has(.dt-help) .app-content{display:block!important;margin:0!important;padding:0!important;width:100%!important} .dt-help .help-print-only{display:block!important;color:black;font-size:11pt} .help-print-only li{margin:8px 0;break-inside:avoid}}
